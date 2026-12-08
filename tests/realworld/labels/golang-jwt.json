@@ -8,6 +8,15 @@
     "ecdsa.go|algorithm|ECDSA": {
       "label": "tp"
     },
+    "ecdsa.go|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "ecdsa.go|algorithm|SHA-384": {
+      "label": "tp"
+    },
+    "ecdsa.go|algorithm|SHA-512": {
+      "label": "tp"
+    },
     "ed25519.go|algorithm|CSPRNG": {
       "label": "tp"
     },
@@ -17,16 +26,43 @@
     "hmac.go|algorithm|HMAC": {
       "label": "tp"
     },
+    "hmac.go|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "hmac.go|algorithm|SHA-384": {
+      "label": "tp"
+    },
+    "hmac.go|algorithm|SHA-512": {
+      "label": "tp"
+    },
     "rsa.go|algorithm|CSPRNG": {
       "label": "tp"
     },
-    "rsa.go|algorithm|RSA": {
+    "rsa.go|algorithm|RSA-PKCS1V15": {
+      "label": "tp"
+    },
+    "rsa.go|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "rsa.go|algorithm|SHA-384": {
+      "label": "tp"
+    },
+    "rsa.go|algorithm|SHA-512": {
       "label": "tp"
     },
     "rsa_pss.go|algorithm|CSPRNG": {
       "label": "tp"
     },
-    "rsa_pss.go|algorithm|RSA": {
+    "rsa_pss.go|algorithm|RSA-PSS": {
+      "label": "tp"
+    },
+    "rsa_pss.go|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "rsa_pss.go|algorithm|SHA-384": {
+      "label": "tp"
+    },
+    "rsa_pss.go|algorithm|SHA-512": {
       "label": "tp"
     },
     "rsa_test.go|algorithm|CSPRNG": {
@@ -71,18 +107,16 @@
   },
   "must_find": [
     "hmac.go|algorithm|HMAC",
-    "rsa.go|algorithm|RSA",
-    "rsa_pss.go|algorithm|RSA",
     "ecdsa.go|algorithm|ECDSA",
     "ed25519.go|algorithm|Ed25519",
     "test/sample_key|related-crypto-material|RSA-2048",
-    "test/ec512-private.pem|related-crypto-material|ECDSA-P-521"
+    "test/ec512-private.pem|related-crypto-material|ECDSA-P-521",
+    "rsa.go|algorithm|RSA-PKCS1V15",
+    "rsa_pss.go|algorithm|RSA-PSS",
+    "hmac.go|algorithm|SHA-256",
+    "rsa.go|algorithm|SHA-384",
+    "ecdsa.go|algorithm|SHA-512",
+    "rsa_pss.go|algorithm|SHA-256"
   ],
-  "known_misses": [
-    {
-      "where": "hmac.go:26",
-      "what": "SigningMethodHS256/384/512 bind crypto.SHA256/SHA384/SHA512 (likewise rsa.go:25, ecdsa.go:34, rsa_pss.go:32)",
-      "why": "crypto.Hash constants in struct literals are not inventoried, so HMAC/RSA/ECDSA are reported without their digest"
-    }
-  ]
+  "known_misses": []
 }

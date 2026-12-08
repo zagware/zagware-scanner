@@ -2,6 +2,9 @@
  "repo": "jwt-dotnet",
  "commit": "25df621b950220035996ffb5fccf3a3d30828ee4",
  "assets": {
+  "src/JWT/Algorithms/ECDSAAlgorithm.cs|algorithm|ECDSA": {
+   "label": "tp"
+  },
   "src/JWT/Algorithms/ES256Algorithm.cs|algorithm|SHA-256": {
    "label": "tp"
   },
@@ -46,6 +49,10 @@
   },
   "src/JWT/Algorithms/RS512Algorithm.cs|algorithm|SHA-512": {
    "label": "tp"
+  },
+  "src/JWT/Algorithms/RSAlgorithm.cs|algorithm|RSA-PKCS1V15": {
+   "label": "tp",
+   "note": "RSASignaturePadding.Pkcs1 (lines 60/67) and ((RSACryptoServiceProvider)key).SignData/VerifyData on the NET35/NET40 path (lines 58/65, PKCS#1 v1.5 only)"
   },
   "tests/JWT.Tests.Common/Algorithms/ECDSAAlgorithmFactoryTests.cs|algorithm|ECDSA-P-256": {
    "label": "tp"
@@ -97,18 +104,9 @@
   "src/JWT/Algorithms/HMACSHA256Algorithm.cs|algorithm|HMAC-SHA-256",
   "src/JWT/Algorithms/HMACSHA512Algorithm.cs|algorithm|HMAC-SHA-512",
   "src/JWT/Algorithms/ES256Algorithm.cs|algorithm|SHA-256",
-  "tests/JWT.Tests.Common/Algorithms/RSAlgorithmTests.cs|algorithm|RSA-1024"
+  "tests/JWT.Tests.Common/Algorithms/RSAlgorithmTests.cs|algorithm|RSA-1024",
+  "src/JWT/Algorithms/RSAlgorithm.cs|algorithm|RSA-PKCS1V15",
+  "src/JWT/Algorithms/ECDSAAlgorithm.cs|algorithm|ECDSA"
  ],
- "known_misses": [
-  {
-   "where": "src/JWT/Algorithms/RSAlgorithm.cs:60",
-   "what": "RSA PKCS#1 v1.5 signing/verification (RSA.SignData(..., RSASignaturePadding.Pkcs1)) behind RS256/384/512 and RS1024/2048/4096",
-   "why": "SignData/VerifyData on an RSA-typed field are not rules; only the HashAlgorithmName is reported"
-  },
-  {
-   "where": "src/JWT/Algorithms/ECDSAAlgorithm.cs:64",
-   "what": "ECDSA signing (ECDsa.SignData) behind ES256/384/512",
-   "why": "SignData/VerifyData on an ECDsa-typed field are not rules; no ECDSA asset in src/"
-  }
- ]
+ "known_misses": []
 }

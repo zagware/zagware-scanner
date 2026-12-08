@@ -158,6 +158,17 @@ POSITIVE: list[tuple[str, set[Key]]] = [
      {("ZCB-RS-0032", "RSA", "", ""), ("ZCB-RS-0032", "HMAC", "SHA-512", ""), ("ZCB-RS-0032", "ECDSA", "P-256", "")}),
     (_rs("use jsonwebtoken::{encode, Header};", "encode(&Header::default(), &claims, &key);"),
      {("ZCB-RS-0033", "HMAC", "SHA-256", "")}),
+    (_rs("use rustls_aws_lc_rs as provider;\nuse rustls_ring::kx_group;",
+         "let s = [provider::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256];\n"
+         "let g = [provider::kx_group::MLKEM1024, kx_group::X25519];"),
+     {("ZCB-RS-0010", "ChaCha20-Poly1305", "256", ""), ("ZCB-RS-0011", "ML-KEM", "1024", ""),
+      ("ZCB-RS-0011", "X25519", "", "")}),
+    (_rs("use aws_lc_rs::kem;", "let a = &kem::ML_KEM_768;\naws_lc_rs::kem::ML_KEM_1024;\n"
+                               "kem::DecapsulationKey::generate(a);"),
+     {("ZCB-RS-0034", "ML-KEM", "768", ""), ("ZCB-RS-0034", "ML-KEM", "1024", "")}),
+    (_rs("use rustls::crypto::kx::NamedGroup;",
+         "let a = NamedGroup::X25519MLKEM768;\nlet b = rustls::NamedGroup::MLKEM768;\nlet c = NamedGroup::X25519;"),
+     {("ZCB-RS-0035", "Hybrid-KEM", "X25519MLKEM768", ""), ("ZCB-RS-0035", "ML-KEM", "768", "")}),
 ]
 
 

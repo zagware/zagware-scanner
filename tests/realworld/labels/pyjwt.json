@@ -5,6 +5,22 @@
     "jwt/algorithms.py|algorithm|ECDSA": {
       "label": "tp"
     },
+    "jwt/algorithms.py|algorithm|ECDSA-P-256": {
+      "label": "tp",
+      "note": "ES256: ECAlgorithm(ECAlgorithm.SHA256, SECP256R1) (:159)"
+    },
+    "jwt/algorithms.py|algorithm|ECDSA-P-384": {
+      "label": "tp",
+      "note": "ES384: ECAlgorithm(ECAlgorithm.SHA384, SECP384R1) (:161)"
+    },
+    "jwt/algorithms.py|algorithm|ECDSA-P-521": {
+      "label": "tp",
+      "note": "ES512/ES521: ECAlgorithm(ECAlgorithm.SHA512, SECP521R1) (:162, :164)"
+    },
+    "jwt/algorithms.py|algorithm|ECDSA-secp256k1": {
+      "label": "tp",
+      "note": "ES256K: ECAlgorithm(ECAlgorithm.SHA256, SECP256K1) (:160)"
+    },
     "jwt/algorithms.py|algorithm|Ed25519": {
       "label": "tp"
     },
@@ -13,6 +29,14 @@
     },
     "jwt/algorithms.py|algorithm|HMAC": {
       "label": "tp"
+    },
+    "jwt/algorithms.py|algorithm|RSA-PKCS1V15": {
+      "label": "tp",
+      "note": "RS256/384/512: key.sign/verify(msg, padding.PKCS1v15(), hash) (:683, :688)"
+    },
+    "jwt/algorithms.py|algorithm|RSA-PSS": {
+      "label": "tp",
+      "note": "PS256/384/512: key.sign/verify with padding.PSS(mgf=padding.MGF1(...)) (:921, :934)"
     },
     "jwt/algorithms.py|algorithm|SHA-256": {
       "label": "tp"
@@ -72,6 +96,18 @@
       "label": "tp",
       "note": "ES256 requested in jwt.encode; ES256 is ECDSA P-256 by definition (the test passes a P-384 key to provoke InvalidKeyError)"
     },
+    "tests/test_algorithms.py|algorithm|ECDSA-P-384": {
+      "label": "tp",
+      "note": "curve validation tests build ECAlgorithm(SHA384, SECP384R1)"
+    },
+    "tests/test_algorithms.py|algorithm|ECDSA-P-521": {
+      "label": "tp",
+      "note": "curve validation tests build ECAlgorithm(SHA512, SECP521R1)"
+    },
+    "tests/test_algorithms.py|algorithm|ECDSA-secp256k1": {
+      "label": "tp",
+      "note": "curve validation tests build ECAlgorithm(SHA256, SECP256K1)"
+    },
     "tests/test_algorithms.py|algorithm|HMAC-SHA-256": {
       "label": "tp"
     },
@@ -95,28 +131,11 @@
     "jwt/algorithms.py|algorithm|SHA-256",
     "tests/keys/testkey_ec_secp192r1.priv|related-crypto-material|ECDSA-P-192",
     "tests/keys/testkey_pkcs1.pub.pem|related-crypto-material|RSA-1024",
-    "tests/test_algorithms.py|algorithm|RSA-1024"
+    "tests/test_algorithms.py|algorithm|RSA-1024",
+    "jwt/algorithms.py|algorithm|RSA-PKCS1V15",
+    "jwt/algorithms.py|algorithm|RSA-PSS",
+    "jwt/algorithms.py|algorithm|ECDSA-secp256k1",
+    "jwt/algorithms.py|algorithm|ECDSA-P-256"
   ],
-  "known_misses": [
-    {
-      "where": "jwt/algorithms.py:683",
-      "what": "RSA PKCS#1 v1.5 signatures (key.sign(msg, padding.PKCS1v15(), hash)) for RS256/384/512",
-      "why": "Python detector has no rule for cryptography's RSAPrivateKey.sign/verify with padding.PKCS1v15(); RSA appears only when a key is generated"
-    },
-    {
-      "where": "jwt/algorithms.py:921",
-      "what": "RSASSA-PSS (padding.PSS(mgf=padding.MGF1(...))) for PS256/384/512",
-      "why": "no rule for cryptography padding.PSS / MGF1"
-    },
-    {
-      "where": "jwt/algorithms.py:508",
-      "what": "hashes.SHA256/SHA384/SHA512 class attributes used as RSA/EC signature hashes",
-      "why": "cryptography.hazmat.primitives.hashes.SHA* referenced without a call are not reported (hashlib equivalents at :320 are)"
-    },
-    {
-      "where": "jwt/algorithms.py:159",
-      "what": "ECAlgorithm(SHA256, SECP256R1) / SECP256K1 / SECP384R1 / SECP521R1 curve bindings",
-      "why": "curve classes passed as constructor arguments are not resolved, so jwt/algorithms.py reports ECDSA without a curve and secp256k1 (ES256K) is never inventoried"
-    }
-  ]
+  "known_misses": []
 }

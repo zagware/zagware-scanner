@@ -165,8 +165,9 @@ overrides:
 
 ### Non-security hashing (heuristic)
 
-The Python and Go detectors mark an MD5 or SHA-1 *digest* call (not HMAC, signatures, KDFs or
-`cryptography`'s `hashes.MD5()` objects) as likely non-security use when:
+The Python, Go, PHP, JavaScript/TypeScript, Java/Kotlin and C# detectors mark an MD5 or SHA-1
+*digest* call (not HMAC, signatures, KDFs or `cryptography`'s `hashes.MD5()` objects) as likely
+non-security use when:
 
 - **Python:** the call passes a literal `usedforsecurity=False`. Any other `usedforsecurity` value
   disables the heuristic for that call.
@@ -192,6 +193,26 @@ The Python and Go detectors mark an MD5 or SHA-1 *digest* call (not HMAC, signat
   next to *key*), *otp*, *pin*, *signature*, *sign*, *signing*, *hmac*, *nonce* and *salt*. *key*
   alone is not one: `cache_key` is the canonical sink. In Python, an explicit
   `usedforsecurity=False` wins over the veto: it is the developer's declaration.
+- **PHP, JavaScript/TypeScript, Java/Kotlin and C#** share one implementation over the tokenizer
+  (`src/zagware_cbom/clike_context.py`) with the same sinks, hop limit and veto, plus:
+  - the value is followed through concatenation (PHP `.`, `+` elsewhere), interpolation of a bare
+    name into a template string, pass-through methods (`.digest('hex')`, `.update(x)` in a JS
+    chain, `.ComputeHash(x)`), encoders whose other arguments are literals (`bin2hex`,
+    `base64_encode`, `Convert.ToHexString`, `new BigInteger(1, d)`), `sprintf`/`String.format`
+    with a literal format, and PHP `hash_final($ctx)`;
+  - an argument of a function or method whose own name is sink-named is a sink
+    (`wp_cache_get($key)`, `cacheSet(k)`), as is PHP `header('ETag: ' . $v)` and an array or
+    object literal value under a sink-named key (`'etag' => $v`);
+  - a Kotlin or C# expression-bodied member (`fun cacheKey(...) = ...`, `string ETag() => ...`)
+    counts as a return from that member;
+  - a local name must be assigned exactly once in its function (PHP: also the file scope, unless
+    the file uses `global`, `$GLOBALS`, variable variables, `extract` or includes other files);
+  - *cred* and *sig* are credential words too.
+
+  The digest calls covered are PHP `md5`, `sha1`, `md5_file`, `sha1_file`, `hash`, `hash_file`,
+  `hash_init`, `openssl_digest`; Node `createHash` and `crypto.hash`; Java/Kotlin
+  `MessageDigest.getInstance`; C# `MD5`/`SHA1` classes, `IncrementalHash.CreateHash` and
+  `CryptographicOperations.HashData`.
 
 Such an asset is shown at INFO with "likely non-security use (heuristic)" and never gates. If any
 other use of the same digest in the file is not marked, the asset keeps its normal severity. A

@@ -2,13 +2,65 @@
   "repo": "java-jwt",
   "commit": "19425e8d849280d0fe52d20acfa76e2bd4e49698",
   "assets": {
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|ECDSA": {
+      "label": "tp",
+      "note": "JCA name passed to the ECDSAAlgorithm constructor (Algorithm.java:339-411 SHA256/384/512withECDSA), reaches Signature.getInstance in CryptoHelper"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|HMAC-SHA-256": {
+      "label": "tp",
+      "note": "JCA name passed to the HMACAlgorithm constructor (Algorithm.java:267/279 HmacSHA256), reaches Mac.getInstance in CryptoHelper"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|HMAC-SHA-384": {
+      "label": "tp",
+      "note": "JCA name passed to the HMACAlgorithm constructor (Algorithm.java:291/303 HmacSHA384), reaches Mac.getInstance in CryptoHelper"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|HMAC-SHA-512": {
+      "label": "tp",
+      "note": "JCA name passed to the HMACAlgorithm constructor (Algorithm.java:315/327 HmacSHA512), reaches Mac.getInstance in CryptoHelper"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|RSA-PKCS1V15": {
+      "label": "tp",
+      "note": "JCA name passed to the RSAAlgorithm constructor (Algorithm.java:32-104 SHA256/384/512withRSA), reaches Signature.getInstance in CryptoHelper"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|RSA-PSS": {
+      "label": "tp",
+      "note": "JCA name passed to the RSAAlgorithm constructor (Algorithm.java:143-223 RSASSA-PSS), reaches Signature.getInstance in CryptoHelper"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|SHA-256": {
+      "label": "tp",
+      "note": "digest half of SHA256withRSA / SHA256withECDSA (Algorithm.java:32, 339)"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|SHA-384": {
+      "label": "tp",
+      "note": "digest half of SHA384withRSA / SHA384withECDSA (Algorithm.java:68, 375)"
+    },
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|SHA-512": {
+      "label": "tp",
+      "note": "digest half of SHA512withRSA / SHA512withECDSA (Algorithm.java:104, 411)"
+    },
     "lib/src/test/java/com/auth0/jwt/algorithms/ECDSAAlgorithmTest.java|algorithm|CSPRNG": {
       "label": "tp-nonsecurity",
       "note": "SecureRandom fills a garbage signature for a negative test"
     },
+    "lib/src/test/java/com/auth0/jwt/algorithms/ECDSAAlgorithmTest.java|algorithm|ECDSA": {
+      "label": "tp",
+      "note": "test builds new ECDSAAlgorithm(\"ES256\", \"SHA256withECDSA\", 128, provider) (:453) and verifies with it"
+    },
+    "lib/src/test/java/com/auth0/jwt/algorithms/ECDSAAlgorithmTest.java|algorithm|SHA-256": {
+      "label": "tp",
+      "note": "digest half of SHA256withECDSA at :453"
+    },
     "lib/src/test/java/com/auth0/jwt/algorithms/ECDSABouncyCastleProviderTests.java|algorithm|CSPRNG": {
       "label": "tp-nonsecurity",
       "note": "SecureRandom fills a garbage signature for a negative test"
+    },
+    "lib/src/test/java/com/auth0/jwt/algorithms/ECDSABouncyCastleProviderTests.java|algorithm|ECDSA": {
+      "label": "tp",
+      "note": "test builds new ECDSAAlgorithm(\"ES256\", \"SHA256withECDSA\", 128, provider) (:470) and verifies with it"
+    },
+    "lib/src/test/java/com/auth0/jwt/algorithms/ECDSABouncyCastleProviderTests.java|algorithm|SHA-256": {
+      "label": "tp",
+      "note": "digest half of SHA256withECDSA at :470"
     },
     "lib/src/test/resources/ec256-key-pair.pem|related-crypto-material|ECDSA-P-256": {
       "label": "tp"
@@ -62,14 +114,13 @@
   },
   "must_find": [
     "lib/src/test/resources/rsa-private.pem|related-crypto-material|RSA-2048",
-    "lib/src/test/resources/ec512-key-pair.pem|related-crypto-material|ECDSA-P-521"
+    "lib/src/test/resources/ec512-key-pair.pem|related-crypto-material|ECDSA-P-521",
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|RSA-PKCS1V15",
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|RSA-PSS",
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|ECDSA",
+    "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java|algorithm|HMAC-SHA-256"
   ],
   "known_misses": [
-    {
-      "where": "lib/src/main/java/com/auth0/jwt/algorithms/Algorithm.java:32",
-      "what": "JCA names passed to constructors: \"SHA256withRSA\"/384/512 (:32-104), \"HmacSHA256\"/384/512 (:267-327), \"SHA256withECDSA\"/384/512 (:339-411); consumed by Signature.getInstance(algorithm) / Mac.getInstance in CryptoHelper.java:157/209",
-      "why": "JVM detector only resolves literal arguments of getInstance; constants flowing through a constructor into getInstance(variable) are lost, so the library's entire JWS algorithm set (RS*, HS*, ES*) is missing from source"
-    },
     {
       "where": "lib/build.gradle",
       "what": "the library itself (com.auth0:java-jwt) has no SBOM-visible crypto dependency",

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Zagware CBOM C# detector rules (docs/specs/cbom.md section 7, Phase 4) for *.cs source tokenized by zagware_cbom.lex_csharp. Strings and class/member names are matched after lower-casing and dropping non-alphanumerics ('SHA-256' == 'sha256', 'SHA3_256' == 'sha3256', 'HMACSHA1' == 'hmacsha1'); a table's 'strings' map aliases onto entries. A type only matches when its namespace is imported (using, global using in any scanned file or <Using> item in a *.csproj, using static, using alias, an enclosing namespace) or written in full; a type declared in the same file shadows imported ones. 'kind' selects the matcher: class (classes of one 'namespace' whose normalised names are keys of the 'classes' tables, matched as 'new Class(...)' when 'ctor' is set and as 'Class.Method(...)' for each name in 'static'), call (explicit 'symbols': 'Ns.Type.Method' or 'new Ns.Type'), member (static members of 'types' looked up in the 'members' tables, plus 'factories' whose first string argument is looked up in the same tables; reported wherever referenced unless an 'arg' with 'values' consumed them, and never when compared with ==/!=, negated with ~, tested with HasFlag or used as a case label), property ('Name = collection' whose string items are looked up, only when the file imports one of 'namespaces'), method (instance methods by name, the argument at the given position looked up, only when the file imports one of 'namespaces'), cipher ('ALG[/MODE[/PADDING]]' transformation), signature ('<DIGEST>with<KEYALG>', digest reported through 'digest_rule'), bc (BouncyCastle classes, only when imported from or qualified by Org.BouncyCastle). 'arg' reads one argument ('pos') or the first argument that resolves ('any'): an int literal ('int'), a string or int literal through 'tables', or a value from the member rule 'values' (written in place or held in a variable assigned once before the call); 'use' says what the hit provides ('entry': all detection fields, 'parameter' or 'display': only the parameter). When no argument resolves, 'default' (a table key) applies if the call has at most 'default_max_args' arguments, the entry's own parameter applies if the call has no arguments, and the parameter is empty otherwise. A single-assignment string/int constant in the same file counts as a literal. Entry fields beyond the detection fields: 'modes' (the object's mode is tracked through 'track': assignments of the 'mode_property', object initializers and one-shot methods such as EncryptEcb on the same variable later in the file; 'mode' is then the library default when nothing sets it), 'size' (bits | curve: the key size or curve is tracked through 'size_property' assignments and 'init_methods'), 'static' (BouncyCastle static methods matched instead of the constructor), 'digest_arg' (first constructor argument is a BouncyCastle digest whose 'display' becomes the parameter). Settings on a variable whose creation is not visible but whose declared type is a tracked class (a parameter or field typed Aes) are reported on the first setting. A detection without a family is dropped. Rule ids are stable and never reused.",
+  "about": "Zagware CBOM C# detector rules (docs/specs/cbom.md section 7, Phase 4) for *.cs source tokenized by zagware_cbom.lex_csharp. Strings and class/member names are matched after lower-casing and dropping non-alphanumerics ('SHA-256' == 'sha256', 'SHA3_256' == 'sha3256', 'HMACSHA1' == 'hmacsha1'); a table's 'strings' map aliases onto entries. A type only matches when its namespace is imported (using, global using in any scanned file or <Using> item in a *.csproj, using static, using alias, an enclosing namespace) or written in full; a type declared in the same file shadows imported ones. 'kind' selects the matcher: class (classes of one 'namespace' whose normalised names are keys of the 'classes' tables, matched as 'new Class(...)' when 'ctor' is set and as 'Class.Method(...)' for each name in 'static'), call (explicit 'symbols': 'Ns.Type.Method' or 'new Ns.Type'), member (static members of 'types' looked up in the 'members' tables, plus 'factories' whose first string argument is looked up in the same tables; reported wherever referenced unless an 'arg' with 'values' consumed them, and never when compared with ==/!=, negated with ~, tested with HasFlag or used as a case label), property ('Name = collection' whose string items are looked up, only when the file imports one of 'namespaces'), method (instance methods by name, the argument at the given position looked up, only when the file imports one of 'namespaces'), cipher ('ALG[/MODE[/PADDING]]' transformation), signature ('<DIGEST>with<KEYALG>', digest reported through 'digest_rule'), bc (BouncyCastle classes, only when imported from or qualified by Org.BouncyCastle), keyop (instance 'operations' such as SignData on a receiver whose key class (of 'namespace', looked up in the 'key' tables) is known in the same file: a declared field, property, parameter or local, a cast '((ECDsa)k)', an X509 'getters' call ('cert.GetECDsaPrivateKey()', in place or assigned to a variable), or an inherited member of a class whose generic base type argument is the key class ('Base<ECDsa>'); not reported when an argument is a 'padding_rule' value, which reports itself, nor when the receiver holds a key created in sight, which is already reported). 'arg' reads one argument ('pos') or the first argument that resolves ('any'): an int literal ('int'), a string or int literal through 'tables', or a value from the member rule 'values' (written in place or held in a variable assigned once before the call); 'use' says what the hit provides ('entry': all detection fields, 'parameter' or 'display': only the parameter). When no argument resolves, 'default' (a table key) applies if the call has at most 'default_max_args' arguments, the entry's own parameter applies if the call has no arguments, and the parameter is empty otherwise. A single-assignment string/int constant in the same file counts as a literal. Entry fields beyond the detection fields: 'modes' (the object's mode is tracked through 'track': assignments of the 'mode_property', object initializers and one-shot methods such as EncryptEcb on the same variable later in the file; 'mode' is then the library default when nothing sets it), 'size' (bits | curve: the key size or curve is tracked through 'size_property' assignments and 'init_methods'), 'static' (BouncyCastle static methods matched instead of the constructor), 'digest_arg' (first constructor argument is a BouncyCastle digest whose 'display' becomes the parameter). Settings on a variable whose creation is not visible but whose declared type is a tracked class (a parameter or field typed Aes) are reported on the first setting. 'context' (hash rules only): an MD5 or SHA-1 digest whose value only reaches cache-key / ETag / checksum / dedupe sinks, without a credential word around it, is marked \"context\": \"non-security\" (docs/cbom/classification.md, shared zagware_cbom.clike_context). A detection without a family is dropped. Rule ids are stable and never reused.",
   "attribution": "BouncyCastle class and JCA-style name tables are shared with jvm.json; .NET API coverage written from the System.Security.Cryptography, System.Security.Authentication, System.Net and Microsoft.IdentityModel.Tokens reference documentation and the dotnet/runtime sources (MIT) for defaults; no rule code or mapping tables were copied.",
   "tables": {
     "hash": {
@@ -444,6 +444,25 @@
         "falconkeypairgenerator": {"family": "FN-DSA", "primitive": "signature", "parameter": ""}
       }
     },
+    "rsa_sig_padding": {
+      "note": "RSASignaturePadding members: the padding proves an RSA signature (Pkcs1 = PKCS#1 v1.5, Pss = RSASSA-PSS), reported in the mode field.",
+      "entries": {
+        "pkcs1": {"family": "RSA", "primitive": "signature", "parameter": "", "mode": "pkcs1v15"},
+        "pss": {"family": "RSA", "primitive": "signature", "parameter": "", "mode": "pss"}
+      }
+    },
+    "sign_key": {
+      "note": "Key classes whose SignData/VerifyData/SignHash/VerifyHash produce a signature (System.Security.Cryptography RSA, DSA and ECDsa and their implementations). The key size is not visible at the call. RSACryptoServiceProvider signs only with PKCS#1 v1.5 (its SignData/SignHash overloads take no padding), so its mode is pkcs1v15; a plain RSA key has no fixed padding.",
+      "entries": {
+        "rsa": {"family": "RSA", "primitive": "signature", "parameter": ""},
+        "rsacryptoserviceprovider": {"family": "RSA", "primitive": "signature", "parameter": "", "mode": "pkcs1v15"},
+        "dsa": {"family": "DSA", "primitive": "signature", "parameter": ""},
+        "ecdsa": {"family": "ECDSA", "primitive": "signature", "parameter": ""}
+      },
+      "strings": {"rsacng": "rsa", "rsaopenssl": "rsa",
+                  "dsacryptoserviceprovider": "dsa", "dsacng": "dsa", "dsaopenssl": "dsa",
+                  "ecdsacng": "ecdsa", "ecdsaopenssl": "ecdsa"}
+    },
     "bc_mac_kdf": {
       "note": "BouncyCastle MACs, KDFs and password hashes (as jvm.json). HMac/HKDF/PKCS5S2 report the digest constructed as their first argument (that digest is not reported again); Pkcs5S2ParametersGenerator() defaults to SHA-1. SCrypt/BCrypt are static utilities.",
       "entries": {
@@ -460,7 +479,7 @@
   "rules": [
     {"id": "ZCB-CS-0001", "kind": "class", "note": "Hash classes: MD5/SHA1/SHA256/SHA384/SHA512/SHA3_256/SHA3_384/SHA3_512/Shake128/Shake256/RIPEMD160 .Create(), .HashData(), .HashDataAsync(), .TryHashData(), and new *CryptoServiceProvider/*Managed/*Cng.",
      "namespace": "System.Security.Cryptography", "ctor": true, "static": ["Create", "HashData", "HashDataAsync", "TryHashData"],
-     "asset_type": "algorithm", "primitive": "hash", "tables": {"classes": ["hash"]}},
+     "asset_type": "algorithm", "primitive": "hash", "tables": {"classes": ["hash"]}, "context": true},
     {"id": "ZCB-CS-0002", "kind": "class", "note": "HMAC classes: new HMACMD5/HMACSHA1/HMACSHA256/.../HMACSHA3_512/HMACRIPEMD160() and their static HashData/HashDataAsync/TryHashData; new MACTripleDES().",
      "namespace": "System.Security.Cryptography", "ctor": true, "static": ["HashData", "HashDataAsync", "TryHashData"],
      "asset_type": "algorithm", "primitive": "mac", "tables": {"classes": ["mac"]}},
@@ -514,7 +533,7 @@
      "symbols": ["System.Security.Cryptography.IncrementalHash.CreateHash", "System.Security.Cryptography.CryptographicOperations.HashData",
                  "System.Security.Cryptography.CryptographicOperations.HashDataAsync",
                  "System.Security.Cryptography.CryptographicOperations.TryHashData"],
-     "asset_type": "algorithm", "primitive": "hash",
+     "asset_type": "algorithm", "primitive": "hash", "context": true,
      "arg": {"pos": 0, "values": "ZCB-CS-0011", "use": "entry"}},
     {"id": "ZCB-CS-0014", "kind": "call", "note": "CSPRNG inventory: RandomNumberGenerator.Create / Fill / GetBytes / GetInt32 / GetHexString / GetString / GetItems / Shuffle and new RNGCryptoServiceProvider().",
      "symbols": ["System.Security.Cryptography.RandomNumberGenerator.Create", "System.Security.Cryptography.RandomNumberGenerator.Fill",
@@ -590,6 +609,16 @@
      "asset_type": "algorithm", "tables": {"classes": ["bc_asym"]}},
     {"id": "ZCB-CS-0030", "kind": "bc", "note": "BouncyCastle HMac, PBKDF2 (Pkcs5S2ParametersGenerator), HKDF, Argon2, SCrypt and BCrypt; the digest given to HMac/HKDF/PKCS5S2 is the parameter.",
      "namespaces": ["Org.BouncyCastle.Crypto.Macs", "Org.BouncyCastle.Crypto.Generators"],
-     "asset_type": "algorithm", "tables": {"classes": ["bc_mac_kdf"], "digest": ["bc_digest"]}}
+     "asset_type": "algorithm", "tables": {"classes": ["bc_mac_kdf"], "digest": ["bc_digest"]}},
+    {"id": "ZCB-CS-0031", "kind": "member", "note": "RSASignaturePadding.Pkcs1 / .Pss wherever a signature call (RSA.SignData/VerifyData/SignHash/VerifyHash, X509SignatureGenerator.CreateForRSA ...) passes it: an RSA signature with its padding in the mode field.",
+     "types": ["System.Security.Cryptography.RSASignaturePadding"],
+     "asset_type": "algorithm", "primitive": "signature", "tables": {"members": ["rsa_sig_padding"]}},
+    {"id": "ZCB-CS-0032", "kind": "keyop", "note": "SignData/VerifyData/SignHash/VerifyHash (and TrySignData/TrySignHash) on an RSA, DSA or ECDsa key whose type is known in the same file (see 'about'). An unknown receiver is never reported; an RSASignaturePadding argument is reported by ZCB-CS-0031 instead.",
+     "namespace": "System.Security.Cryptography",
+     "operations": ["SignData", "VerifyData", "SignHash", "VerifyHash", "TrySignData", "TrySignHash"],
+     "getters": {"GetRSAPublicKey": "RSA", "GetRSAPrivateKey": "RSA", "GetDSAPublicKey": "DSA", "GetDSAPrivateKey": "DSA",
+                 "GetECDsaPublicKey": "ECDsa", "GetECDsaPrivateKey": "ECDsa"},
+     "padding_rule": "ZCB-CS-0031",
+     "asset_type": "algorithm", "primitive": "signature", "tables": {"key": ["sign_key"]}}
   ]
 }

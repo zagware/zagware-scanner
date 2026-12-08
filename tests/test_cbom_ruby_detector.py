@@ -136,6 +136,19 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
     ("config.active_support.key_generator_hash_digest_class = OpenSSL::Digest::SHA1\n"
      "config.active_record.encryption.hash_digest_class = OpenSSL::Digest::SHA256\n",
      {("ZCB-RB-0038", "PBKDF2", "SHA-1", ""), ("ZCB-RB-0038", "PBKDF2", "SHA-256", "")}),
+    ("totp = ROTP::TOTP.new(secret, issuer: 'Lobsters')\nROTP::HOTP.new(secret, digest: 'sha256')\n",
+     {("ZCB-RB-0039", "HMAC", "SHA-1", ""), ("ZCB-RB-0039", "HMAC", "SHA-256", "")}),
+    ("register_algorithm(new('HS384', OpenSSL::Digest::SHA384))\nuse(::Digest::MD5)\n"
+     "configure(digest: OpenSSL::Digest::SHA1)\n",
+     {("ZCB-RB-0040", "HMAC", "SHA-384", ""), ("ZCB-RB-0040", "MD5", "", ""), ("ZCB-RB-0040", "SHA-1", "", "")}),
+    ("key.sign_pss('SHA256', data, salt_length: :digest, mgf1_hash: 'SHA256')\n"
+     "key.verify_pss(alg, sig, data, salt_length: :auto, mgf1_hash: alg)\n",
+     {("ZCB-RB-0041", "RSA", "", "pss")}),
+    ("raise 'x' unless signing_key.is_a?(::OpenSSL::PKey::RSA)\nsigning_key.sign(OpenSSL::Digest.new(alg), data)\n"
+     "signing_key.sign('SHA256', data, rsa_padding_mode: 'pss')\n"
+     "k = OpenSSL::PKey::EC.generate('prime256v1')\nk.verify('SHA256', sig, data)\n",
+     {("ZCB-RB-0042", "RSA", "", "pkcs1v15"), ("ZCB-RB-0042", "RSA", "", ""), ("ZCB-RB-0011", "ECDSA", "P-256", ""),
+      ("ZCB-RB-0042", "ECDSA", "", "")}),
 ]
 
 
@@ -245,6 +258,11 @@ NEGATIVE = {
     "splat hides the argument": "OpenSSL::Cipher.new(*args)\nOpenSSL::Digest.new(*a)\nJWT.decode(t, k, true, **opts)\n",
     "rebound name is not a constant": "alg = 'des'\nalg = params[:alg]\nOpenSSL::Cipher.new(alg)\n",
     "after __END__": "x = 1\n__END__\nDigest::MD5.hexdigest(x)\n",
+    "digest class in a type check or not passed whole": (
+        "x.is_a?(OpenSSL::Digest::SHA256)\nfoo(OpenSSL::Digest::SHA1.name)\nh = OpenSSL::Digest::SHA1\n"),
+    "signature methods without proof": (
+        "k.sign(OpenSSL::Digest.new(alg), d)\nkey.sign_pss(alg, data)\njwa.sign(data: x, signing_key: k)\n"
+        "key.is_a?(OpenSSL::PKey::RSA)\nkey.sign(payload)\nkey.sign(nil, data)\n"),
 }
 
 
@@ -280,6 +298,12 @@ FORMS = {
     "block after the call": ("Digest::SHA1.new.tap { |d| d << x }\nSecureRandom.hex do end\n",
                              {("ZCB-RB-0001", "SHA-1", "", ""), ("ZCB-RB-0018", "CSPRNG", "", "")}),
     "ssl_version ||=": ("require 'net/http'\nhttp.ssl_version ||= 'TLSv1'\n", {("ZCB-RB-0031", "TLS", "1.0", "")}),
+    "receiver proven to be two key types": (
+        "k = OpenSSL::PKey::RSA.new(p)\nk = OpenSSL::PKey::EC.new(p)\nk.sign(OpenSSL::Digest.new(a), d)\n",
+        {("ZCB-RB-0008", "RSA", "", ""), ("ZCB-RB-0011", "ECDSA", "", "")}),
+    "operator method definition is not a regex": (
+        "def self./(username)\n  find_by! username:\nend\nROTP::TOTP.new(s)\n", {("ZCB-RB-0039", "HMAC", "SHA-1", "")}),
+    "TOTP secret": ("u.totp_secret = ROTP::Base32.random\n", {("ZCB-RB-0018", "CSPRNG", "", "")}),
 }
 
 
@@ -505,6 +529,9 @@ def _load_rules_from(tmp_path: Path, monkeypatch, doc: dict) -> None:
     (lambda d: d["tables"]["hash"]["entries"]["md5"].update(primitive="hashish"), "primitive not recognised"),
     (lambda d: d["tables"]["openssl_cipher"]["patterns"][0].update(regex="aes(128)"), "groups"),
     (lambda d: d["rules"][6]["classes"]["OpenSSL::Cipher::AES.new"]["fallback"].pop("family"), "needs a family"),
+    (lambda d: d["rules"][39]["refs"].append("Digest::Bogus"), "missing from its self table"),
+    (lambda d: d["rules"][40].pop("class"), "needs props and a class"),
+    (lambda d: d["rules"][41]["receiver"].update(table="jwt_alg"), "table of classes"),
 ])
 def test_rules_file_validation(tmp_path, monkeypatch, mutate, message):
     doc = json.loads(RULES_FILE.read_text())

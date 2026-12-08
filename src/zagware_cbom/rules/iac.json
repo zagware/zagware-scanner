@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Zagware CBOM IaC detector rules (docs/specs/cbom.md section 7, Phase 4) for Terraform (*.tf, *.tf.json), CloudFormation (YAML/JSON) and ARM templates. A symbol is '<resource type>.<attribute path>': the type ends at the first '.' after its last '::' or '/', and each path step fans out over lists and repeated blocks (the content of a Terraform dynamic block counts as the block). The symbol is the detection's evidence. Only literal values count: interpolations, references (var.x, !Ref, {\"Ref\": ...}, ARM '[...]' expressions) and expressions report nothing. Values are matched after lower-casing and dropping non-alphanumerics, through 'tables' in order; a table's 'strings' map aliases onto entries. 'kind': value (the attribute's value is looked up), key (the value is a key type; its entry's 'size' reads the sibling attribute named in 'size_attrs': bits = an integer literal, curve = through 'curve_tables'; 'absent' is the parameter when that attribute is not written), pair (list entries whose 'name_keys' attribute is one of 'names'; their 'value_keys' attribute is looked up), flag (list entries whose name is looked up and whose value is true). An entry's 'asset_type' overrides the rule's, and its 'also' lists extra detections for the same value (a PQ policy's hybrid groups, a signing algorithm's digest). 'defaults' are documented provider/API defaults: when none of the rule's attributes for that resource type is written at all (present but non-literal is not absent) and every 'when' attribute is a literal in its list (null: may be absent; '*': any value), the default is reported at the innermost block of its path that exists. Rule ids are stable and never reused.",
+  "about": "Zagware CBOM IaC detector rules (docs/specs/cbom.md section 7, Phase 4) for Terraform (*.tf, *.tf.json), CloudFormation (YAML/JSON) and ARM templates. A symbol is '<resource type>.<attribute path>': the type ends at the first '.' after its last '::' or '/', and each path step fans out over lists and repeated blocks (the content of a Terraform dynamic block counts as the block). The symbol is the detection's evidence. Only literal values count: interpolations, references (var.x, !Ref, {\"Ref\": ...}, ARM '[...]' expressions) and expressions report nothing. Values are matched after lower-casing and dropping non-alphanumerics, through 'tables' in order; a table's 'strings' map aliases onto entries. 'kind': value (the attribute's value is looked up), key (the value is a key type; its entry's 'size' reads the sibling attribute named in 'size_attrs': bits = an integer literal, curve = through 'curve_tables'; 'absent' is the parameter when that attribute is not written; an entry without 'size' has a fixed parameter), pair (list entries whose 'name_keys' attribute is one of 'names'; their 'value_keys' attribute is looked up), flag (list entries whose name is looked up and whose value is true). A rule's 'material_type' (private-key, public-key) marks its related-crypto-material detections. ARM resource types match case-insensitively; ARM resources are read from 'resources' (a list, or in a languageVersion 2.0 template an object keyed by symbolic name), their child 'resources', and the inline 'properties.template' of Microsoft.Resources/deployments; 'existing' resources are skipped. An entry's 'asset_type' overrides the rule's, and its 'also' lists extra detections for the same value (a PQ policy's hybrid groups, a signing algorithm's digest). 'defaults' are documented provider/API defaults: when none of the rule's attributes for that resource type is written at all (present but non-literal is not absent) and every 'when' attribute is a literal in its list (null: may be absent; '*': any value), the default is reported at the innermost block of its path that exists. Rule ids are stable and never reused.",
   "attribution": "Enumerations and defaults from the AWS (Elastic Load Balancing, CloudFront, API Gateway, OpenSearch, KMS, ACM, Private CA), Azure and Google Cloud API references and the hashicorp/aws, azurerm and google Terraform provider docs, checked December 2026; no rule code or mapping tables were copied.",
   "tables": {
     "aws_kms_key_spec": {
@@ -282,6 +282,29 @@
         "rsapkcs14096sha256": {"family": "RSA", "primitive": "signature", "parameter": "4096", "also": [ {"asset_type": "algorithm", "family": "SHA-2", "primitive": "hash", "parameter": "256"} ]},
         "ecp256sha256": {"family": "ECDSA", "primitive": "signature", "parameter": "P-256", "also": [ {"asset_type": "algorithm", "family": "SHA-2", "primitive": "hash", "parameter": "256"} ]},
         "ecp384sha384": {"family": "ECDSA", "primitive": "signature", "parameter": "P-384", "also": [ {"asset_type": "algorithm", "family": "SHA-2", "primitive": "hash", "parameter": "384"} ]}
+      }
+    },
+    "azure_db_tls_disabled": {
+      "note": "Azure Database for MySQL / PostgreSQL single server minimal TLS version TLSEnforcementDisabled (Terraform ssl_minimal_tls_version_enforced, ARM minimalTlsVersion): no minimum is enforced, so TLS 1.0 is accepted. It is required when SSL enforcement is off, so the server also accepts unencrypted connections; that has no protocol asset of its own and is not reported. Version strings resolve through tls_version (rule ZCB-IAC-0014).",
+      "entries": {
+        "tlsenforcementdisabled": {"asset_type": "protocol", "family": "TLS", "primitive": "other", "parameter": "1.0"}
+      }
+    },
+    "tls_private_key_algorithm": {
+      "note": "hashicorp/tls tls_private_key algorithm (RSA, ECDSA, ED25519). 'absent' is the provider default when the size attribute is not written: rsa_bits 2048, ecdsa_curve P224 (hashicorp/tls docs, resource tls_private_key, checked December 2026).",
+      "entries": {
+        "rsa": {"family": "RSA", "primitive": "pke", "parameter": "", "size": "bits", "absent": "2048"},
+        "ecdsa": {"family": "ECDSA", "primitive": "signature", "parameter": "", "size": "curve", "absent": "P-224"},
+        "ed25519": {"family": "EdDSA", "primitive": "signature", "parameter": "Ed25519"}
+      }
+    },
+    "tls_private_key_curve": {
+      "note": "hashicorp/tls ecdsa_curve values (P224, P256, P384, P521).",
+      "entries": {
+        "p224": {"family": "ECDSA", "primitive": "signature", "parameter": "P-224"},
+        "p256": {"family": "ECDSA", "primitive": "signature", "parameter": "P-256"},
+        "p384": {"family": "ECDSA", "primitive": "signature", "parameter": "P-384"},
+        "p521": {"family": "ECDSA", "primitive": "signature", "parameter": "P-521"}
       }
     }
   },
@@ -583,7 +606,7 @@
     {
       "id": "ZCB-IAC-0014",
       "kind": "value",
-      "note": "Azure minimum TLS version settings (storage accounts, App Service and Functions site_config, Redis, PostgreSQL/MySQL single server, SQL managed instance, Event Hubs, Service Bus, Application Gateway min_protocol_version, Front Door custom domains; Terraform and ARM).",
+      "note": "Azure minimum TLS version settings (storage accounts, App Service and Functions site_config, Redis, PostgreSQL/MySQL single server, SQL managed instance, Event Hubs, Service Bus, Application Gateway min_protocol_version, Front Door custom domains: Terraform azurerm_cdn_frontdoor_custom_domain, ARM Microsoft.Cdn/profiles/customDomains tlsSettings and classic Front Door frontendEndpoints/customHttpsConfiguration; Terraform and ARM).",
       "symbols": [
         "azurerm_storage_account.min_tls_version",
         "azurerm_redis_cache.minimum_tls_version",
@@ -622,7 +645,9 @@
         "Microsoft.DBforMySQL/servers.properties.minimalTlsVersion",
         "Microsoft.EventHub/namespaces.properties.minimumTlsVersion",
         "Microsoft.ServiceBus/namespaces.properties.minimumTlsVersion",
-        "Microsoft.Network/applicationGateways.properties.sslPolicy.minProtocolVersion"
+        "Microsoft.Network/applicationGateways.properties.sslPolicy.minProtocolVersion",
+        "Microsoft.Cdn/profiles/customDomains.properties.tlsSettings.minimumTlsVersion",
+        "Microsoft.Network/frontDoors/frontendEndpoints/customHttpsConfiguration.properties.minimumTlsVersion"
       ],
       "asset_type": "protocol",
       "tables": [
@@ -727,6 +752,41 @@
       "asset_type": "algorithm",
       "tables": [
         "gcp_privateca_algorithm"
+      ]
+    },
+    {
+      "id": "ZCB-IAC-0021",
+      "kind": "key",
+      "note": "Terraform hashicorp/tls tls_private_key: a private key generated into the Terraform state (RSA sized by rsa_bits, ECDSA by ecdsa_curve, ED25519). Omitted, rsa_bits is 2048 and ecdsa_curve P224 (the provider defaults).",
+      "symbols": [
+        "tls_private_key.algorithm"
+      ],
+      "size_attrs": {
+        "bits": "rsa_bits",
+        "curve": "ecdsa_curve"
+      },
+      "asset_type": "related-crypto-material",
+      "material_type": "private-key",
+      "tables": [
+        "tls_private_key_algorithm"
+      ],
+      "curve_tables": [
+        "tls_private_key_curve"
+      ]
+    },
+    {
+      "id": "ZCB-IAC-0022",
+      "kind": "value",
+      "note": "Azure Database for MySQL / PostgreSQL single server with TLS enforcement disabled (ssl_minimal_tls_version_enforced / minimalTlsVersion = TLSEnforcementDisabled): no minimum TLS version, reported as TLS 1.0.",
+      "symbols": [
+        "azurerm_postgresql_server.ssl_minimal_tls_version_enforced",
+        "azurerm_mysql_server.ssl_minimal_tls_version_enforced",
+        "Microsoft.DBforPostgreSQL/servers.properties.minimalTlsVersion",
+        "Microsoft.DBforMySQL/servers.properties.minimalTlsVersion"
+      ],
+      "asset_type": "protocol",
+      "tables": [
+        "azure_db_tls_disabled"
       ]
     }
   ]

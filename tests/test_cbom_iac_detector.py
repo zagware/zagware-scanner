@@ -163,6 +163,24 @@ POSITIVE: list[tuple[str, str, set[Key]]] = [
     ("main.tf", 'resource "google_privateca_certificate_authority" "ca" {\n  key_spec {\n'
                 '    algorithm = "EC_P384_SHA384"\n  }\n}\n',
      {("ZCB-IAC-0020", "ECDSA", "P-384", ""), ("ZCB-IAC-0020", "SHA-2", "384", "")}),
+    ("main.tf", 'resource "tls_private_key" "a" {\n  algorithm = "RSA"\n  rsa_bits  = 4096\n}\n'
+                'resource "tls_private_key" "b" { algorithm = "RSA" }\n'
+                'resource "tls_private_key" "c" {\n  algorithm   = "ECDSA"\n  ecdsa_curve = "P384"\n}\n'
+                'resource "tls_private_key" "d" { algorithm = "ECDSA" }\n'
+                'resource "tls_private_key" "e" { algorithm = "ED25519" }\n',
+     {("ZCB-IAC-0021", "RSA", "4096", ""), ("ZCB-IAC-0021", "RSA", "2048", ""), ("ZCB-IAC-0021", "ECDSA", "P-384", ""),
+      ("ZCB-IAC-0021", "ECDSA", "P-224", ""), ("ZCB-IAC-0021", "EdDSA", "Ed25519", "")}),
+    ("main.tf", 'resource "azurerm_mysql_server" "m" {\n  ssl_enforcement_enabled = false\n'
+                '  ssl_minimal_tls_version_enforced = "TLSEnforcementDisabled"\n}\n',
+     {("ZCB-IAC-0022", "TLS", "1.0", "")}),
+    ("azuredeploy.json", _arm([{"type": "Microsoft.DBforPostgreSQL/servers",
+                                "properties": {"sslEnforcement": "Disabled", "minimalTlsVersion": "TLSEnforcementDisabled"}},
+                               {"type": "Microsoft.Cdn/profiles/customDomains",
+                                "properties": {"tlsSettings": {"certificateType": "ManagedCertificate",
+                                                               "minimumTlsVersion": "TLS13"}}},
+                               {"type": "Microsoft.Network/frontdoors/frontendEndpoints/customHttpsConfiguration",
+                                "properties": {"protocolType": "ServerNameIndication", "minimumTlsVersion": "1.0"}}]),
+     {("ZCB-IAC-0022", "TLS", "1.0", ""), ("ZCB-IAC-0014", "TLS", "1.3", ""), ("ZCB-IAC-0014", "TLS", "1.0", "")}),
 ]
 
 
@@ -227,10 +245,14 @@ def _bad_rules(tmp_path, monkeypatch, mutate) -> None:
     lambda d: d["rules"][11].pop("size_attrs"),
     lambda d: d["rules"][5].pop("names"),
     lambda d: d["tables"]["elb_policy"]["entries"]["elbsecuritypolicytls1312pq202509"]["also"][0].pop("asset_type"),
+    lambda d: d["rules"][0].update(material_type="private-key"),
+    lambda d: d["rules"][20].update(material_type="secret-key"),
+    lambda d: d["tables"]["tls_private_key_algorithm"]["entries"]["ed25519"].update(absent="Ed448"),
 ], ids=["duplicate-id", "unknown-family", "unknown-primitive", "bad-asset-type", "unknown-kind", "bad-id",
         "unknown-table", "alias-to-missing-entry", "key-not-normalised", "default-does-not-resolve",
         "default-symbol-not-in-rule", "symbol-without-attribute", "key-rule-without-size-attrs",
-        "pair-rule-without-names", "also-without-asset-type"])
+        "pair-rule-without-names", "also-without-asset-type", "material-type-on-algorithm-rule",
+        "unknown-material-type", "absent-without-size"])
 def test_invalid_rules_fail_to_load(tmp_path, monkeypatch, mutate):
     _bad_rules(tmp_path, monkeypatch, mutate)
 
@@ -340,6 +362,20 @@ NEGATIVE = {
             "Fn::If": ["HasCert", {"MinimumProtocolVersion": "TLSv1.2_2021"}, {"Ref": "AWS::NoValue"}]}}}}}})),
     "cfn-cloudfront-config-ref": ("t.yaml", _cfn("  D:\n    Type: AWS::CloudFront::Distribution\n    Properties:\n"
                                                  "      DistributionConfig: !Ref Config\n")),
+    "tls-private-key-variable": ("main.tf", 'resource "tls_private_key" "k" {\n  algorithm = var.algorithm\n'
+                                            '  rsa_bits = 4096\n}\n'),
+    "mysql-tls-enforced": ("main.tf", 'resource "azurerm_mysql_server" "m" {\n  ssl_enforcement_enabled = false\n}\n'),
+    "arm-linked-deployment": ("azuredeploy.json", _arm([{"type": "Microsoft.Resources/deployments", "properties": {
+        "templateLink": {"uri": "https://example.invalid/t.json"},
+        "parameters": {"minimumTlsVersion": {"value": "TLS1_0"}}}}])),
+    "arm-nested-expression": ("azuredeploy.json", _arm([{"type": "Microsoft.Resources/deployments", "properties": {
+        "template": {"resources": [{"type": "Microsoft.Storage/storageAccounts",
+                                    "properties": {"minimumTlsVersion": "[parameters('tls')]"}}]}}}])),
+    "arm-existing-symbolic": ("azuredeploy.json", json.dumps({"languageVersion": "2.0", "resources": {
+        "sa": {"type": "Microsoft.Storage/storageAccounts", "existing": True,
+               "properties": {"minimumTlsVersion": "TLS1_0"}}}})),
+    "arm-symbolic-without-language-version": ("azuredeploy.json", json.dumps({"resources": {
+        "sa": {"type": "Microsoft.Storage/storageAccounts", "properties": {"minimumTlsVersion": "TLS1_0"}}}})),
 }
 
 
@@ -438,6 +474,42 @@ def test_cfn_json_and_arm_in_one_file_shape():
     assert sorted((d["rule_id"], d["family"], d["parameter"]) for d in found) == [
         ("ZCB-IAC-0013", "RSA", ""), ("ZCB-IAC-0015", "TLS", "1.0"), ("ZCB-IAC-0016", "TLS", "1.2"),
         ("ZCB-IAC-0017", "TLS", "1.0")]
+
+
+def test_arm_nested_deployments_symbolic_names_and_type_case():
+    src = json.dumps({"languageVersion": "2.0", "resources": {
+        "redis": {"type": "Microsoft.Cache/Redis", "properties": {"minimumTlsVersion": "1.1"}},
+        "outer": {"type": "Microsoft.Resources/deployments", "properties": {"mode": "Incremental", "template": {
+            "resources": [
+                {"type": "Microsoft.EventHub/namespaces", "properties": {"minimumTlsVersion": "1.0"}},
+                {"type": "Microsoft.Resources/deployments", "properties": {"template": {
+                    "resources": [{"type": "Microsoft.KeyVault/vaults", "resources": [
+                        {"type": "keys", "properties": {"kty": "EC", "curveName": "P-384"}}]}]}}},
+            ]}}},
+    }}, indent=1)
+    lines = src.split("\n")
+    found = det.detect_source(src, "azuredeploy.json")
+    got = sorted((d["family"], d["parameter"], d["evidence"], lines[d["line"] - 1].strip()) for d in found)
+    assert got == [
+        ("ECDSA", "P-384", "Microsoft.KeyVault/vaults/keys.properties.kty", '"kty": "EC",'),
+        ("TLS", "1.0", "Microsoft.EventHub/namespaces.properties.minimumTlsVersion", '"minimumTlsVersion": "1.0"'),
+        ("TLS", "1.1", "Microsoft.Cache/redis.properties.minimumTlsVersion", '"minimumTlsVersion": "1.1"'),
+    ]
+
+
+def test_arm_nested_deployment_depth_is_bounded():
+    template: dict = {"resources": [{"type": "Microsoft.Storage/storageAccounts",
+                                     "properties": {"minimumTlsVersion": "TLS1_0"}}]}
+    for _ in range(20):
+        template = {"resources": [{"type": "Microsoft.Resources/deployments", "properties": {"template": template}}]}
+    assert det.detect_source(json.dumps(template), "azuredeploy.json") == []
+
+
+def test_tls_private_key_is_private_key_material():
+    found = det.detect_source('resource "tls_private_key" "k" {\n  algorithm = "ECDSA"\n  ecdsa_curve = "P521"\n}\n',
+                              "main.tf")
+    assert [(d["asset_type"], d.get("material_type"), d["family"], d["parameter"], d["line"]) for d in found] == [
+        ("related-crypto-material", "private-key", "ECDSA", "P-521", 2)]
 
 
 def test_defaults_line_is_innermost_existing_block():

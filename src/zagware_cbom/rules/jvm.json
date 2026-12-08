@@ -123,10 +123,10 @@
       "strings": {"hmacsha": "hmacsha1"}
     },
     "signature_key": {
-      "note": "Key algorithm of a Signature name ('<DIGEST>with<KEYALG>[and<MGF>]' or a bare scheme name). 'inP1363Format' variants and 'RSA/PSS' map onto their base scheme.",
+      "note": "Key algorithm of a Signature name ('<DIGEST>with<KEYALG>[and<MGF>]' or a bare scheme name). 'inP1363Format' variants and 'RSA/PSS' map onto their base scheme. RSA carries its padding as the mode: '<DIGEST>withRSA' is PKCS#1 v1.5 ('pkcs1v15'); RSASSA-PSS, 'withRSA/PSS' and 'withRSAandMGF1' are 'pss'.",
       "entries": {
-        "rsa": {"family": "RSA", "primitive": "signature", "parameter": ""},
-        "rsassapss": {"family": "RSA", "primitive": "signature", "parameter": ""},
+        "rsa": {"family": "RSA", "primitive": "signature", "parameter": "", "mode": "pkcs1v15"},
+        "rsassapss": {"family": "RSA", "primitive": "signature", "parameter": "", "mode": "pss"},
         "dsa": {"family": "DSA", "primitive": "signature", "parameter": ""},
         "ecdsa": {"family": "ECDSA", "primitive": "signature", "parameter": ""},
         "eddsa": {"family": "EdDSA", "primitive": "signature", "parameter": ""},
@@ -410,7 +410,7 @@
      "asset_type": "algorithm", "tables": {"prf": ["pbe_prf"], "cipher": ["pbe_cipher"]}},
     {"id": "ZCB-JV-0003", "kind": "call", "note": "MessageDigest.getInstance(algorithm).",
      "symbols": ["java.security.MessageDigest.getInstance"], "asset_type": "algorithm", "primitive": "hash",
-     "arg": {"pos": 0, "tables": ["hash"]}},
+     "arg": {"pos": 0, "tables": ["hash"]}, "context": true},
     {"id": "ZCB-JV-0004", "kind": "call", "note": "Mac.getInstance(algorithm): HMAC with the digest as parameter.",
      "symbols": ["javax.crypto.Mac.getInstance"], "asset_type": "algorithm", "primitive": "mac",
      "arg": {"pos": 0, "tables": ["mac"]}},
@@ -471,6 +471,10 @@
      "asset_type": "algorithm", "tables": {"algorithm": ["jdk_certpath"]}},
     {"id": "ZCB-JV-0025", "kind": "security_legacy", "note": "java.security jdk.tls.legacyAlgorithms: weak entries that jdk.tls.disabledAlgorithms (present in the same file) does not disable are negotiable as a last resort; reported unless ZCB-JV-0023 already reported the same family and parameter.",
      "property": "jdk.tls.legacyAlgorithms", "disabled_property": "jdk.tls.disabledAlgorithms",
-     "asset_type": "algorithm", "tables": {"algorithm": ["jdk_tls"]}}
+     "asset_type": "algorithm", "tables": {"algorithm": ["jdk_tls"]}},
+    {"id": "ZCB-JV-0026", "kind": "constructor_arg", "note": "A JCA name handed to a project constructor (new X(...), this(...), super(...), a capitalised Kotlin call) to reach Signature/Mac/Cipher.getInstance elsewhere (java-jwt new RSAAlgorithm(\"RS256\", \"SHA256withRSA\", ...)). The argument is a literal, a same-file constant or a '+' concatenation of those, and is reported only when it is a whole name: '<DIGEST>with<KEYALG>' with both halves known (key algorithm and digest reported), 'Hmac<DIGEST>' from the mac table, 'ALG/MODE/...Padding' with a known algorithm and mode, or a distinctive bare name listed in 'bare' (RSASSA-PSS, AESWrap). Plain algorithm names ('RSA', 'EC', 'AES') are too common to tell from other strings and are not reported.",
+     "asset_type": "algorithm",
+     "tables": {"key": ["signature_key"], "digest": ["hash"], "mac": ["mac"], "cipher": ["jca_cipher"], "mode": ["jca_mode"]},
+     "bare": {"key": ["rsassapss"], "cipher": ["aeswrap", "aeswrap128", "aeswrap192", "aeswrap256", "aeswrappad"]}}
   ]
 }

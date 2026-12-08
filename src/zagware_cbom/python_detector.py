@@ -42,6 +42,9 @@ _NON_ALNUM = re.compile(r"[^a-z0-9]")
 # Literal ints accepted as parameters (key sizes); bigger ones are not sizes.
 _MAX_INT_PARAM = 1_000_000
 _MAX_STR_LITERAL = 64
+# Hops followed through same-file constants (``A = B``, ``B = 'sha256'``).
+_MAX_CONSTANT_DEPTH = 8
+_TYPE_CHECKS = frozenset({"isinstance", "issubclass"})
 
 
 def _norm(text: str) -> str:
@@ -99,8 +102,12 @@ class _Arg:
                 raise ValueError(f"{rule_id}: default {spec['default']!r} does not resolve")
 
 
+_REF_CONTEXTS = frozenset({"any", "argument", "dict_value"})
+
+
 class _Rule:
-    __slots__ = ("id", "on", "symbols", "base", "self_table", "self_fields", "args")
+    __slots__ = ("id", "on", "symbols", "base", "self_table", "self_fields", "args", "within", "ref_in",
+                 "siblings")
 
     def __init__(self, spec: dict, tables: dict[str, _Table]) -> None:
         rid = spec["id"]
@@ -123,6 +130,24 @@ class _Rule:
                 if self.self_table.by_symbol(symbol) is None:
                     raise ValueError(f"{rid}: symbol {symbol} missing from its self table")
         self.args = [_Arg(rid, a, tables) for a in spec.get("args", ())]
+        # within: method name -> fields, for a call that only means something
+        # as a direct argument of `<receiver>.<method>(...)`.
+        self.within: dict[str, dict[str, str]] = spec.get("within", {})
+        if self.within and self.on != {"call"}:
+            raise ValueError(f"{rid}: 'within' applies to calls only")
+        for method, patch in self.within.items():
+            if not method.isidentifier() or not patch or not set(patch) <= set(_FIELDS) \
+                    or patch.get("family", "RSA") not in FAMILIES or patch.get("primitive", "pke") not in PRIMITIVES:
+                raise ValueError(f"{rid}: bad within entry {method!r}")
+        self.ref_in: str = spec.get("ref_in", "any")
+        if self.ref_in not in _REF_CONTEXTS or (self.ref_in != "any" and "ref" not in self.on):
+            raise ValueError(f"{rid}: bad ref_in")
+        self.siblings: tuple[_Table, dict[str, str]] | None = None
+        if "siblings" in spec:
+            if self.ref_in != "dict_value":
+                raise ValueError(f"{rid}: 'siblings' needs ref_in dict_value")
+            table = tables[spec["siblings"]["table"]]
+            self.siblings = (table, _fields(rid, spec["siblings"]["fields"], table))
         sets_family = ("family" in self.self_fields
                        or any("family" in a.fields for a in self.args))
         if self.base["family"]:
@@ -225,10 +250,12 @@ class _Scope:
     over plain assignments in the same scope (``try: import X`` / ``except:
     X = None``); def/class/parameter/relative-import bindings hide imports
     from enclosing scopes; a name assigned exactly once from a call is an
-    instance of that call's result (``key = crypto.PKey()``)."""
+    instance of that call's result (``key = crypto.PKey()``). The value of a
+    name assigned exactly once (and of a class body's such names, for
+    ``Class.NAME``) is kept for argument values (``KEY_SIZE = 2048``)."""
 
     __slots__ = ("kind", "parent", "module", "imports", "defs", "assigns", "declared",
-                 "stars", "cache")
+                 "stars", "cache", "classes")
 
     def __init__(self, kind: str, parent: _Scope | None) -> None:
         self.kind = kind
@@ -236,10 +263,12 @@ class _Scope:
         self.module: _Scope = parent.module if parent is not None else self
         self.imports: dict[str, str] = {}
         self.defs: set[str] = set()
-        self.assigns: dict[str, list[ast.Call | None]] = {}
+        self.assigns: dict[str, list[ast.expr | None]] = {}
         self.declared: dict[str, str] = {}
         self.stars: list[str] = []
         self.cache: dict[str, object] = {}
+        # class name -> its body scope; None once the name is bound twice.
+        self.classes: dict[str, _Scope | None] = {}
 
     def _target(self, name: str) -> _Scope | None:
         how = self.declared.get(name)
@@ -255,12 +284,20 @@ class _Scope:
     def bind_def(self, name: str) -> None:
         scope = self._target(name)
         if scope is not None:
+            if name in scope.defs:
+                scope.classes[name] = None
             scope.defs.add(name)
 
-    def bind_assign(self, name: str, call: ast.Call | None = None) -> None:
+    def bind_class(self, name: str, body: _Scope) -> None:
         scope = self._target(name)
         if scope is not None:
-            scope.assigns.setdefault(name, []).append(call)
+            scope.classes[name] = None if name in scope.defs else body
+            scope.defs.add(name)
+
+    def bind_assign(self, name: str, value: ast.expr | None = None) -> None:
+        scope = self._target(name)
+        if scope is not None:
+            scope.assigns.setdefault(name, []).append(value)
 
 
 def _binding(scope: _Scope, name: str) -> object:
@@ -278,8 +315,8 @@ def _binding(scope: _Scope, name: str) -> object:
     elif name in scope.assigns:
         values = scope.assigns[name]
         result = None
-        if len(values) == 1 and values[0] is not None:
-            func = _resolve(values[0].func, scope)
+        if len(values) == 1 and type(values[0]) is ast.Call:
+            func = _resolve(values[0].func, scope)  # type: ignore[union-attr]
             result = None if func is None else func + "()"
     elif scope.stars:
         for module in scope.stars:
@@ -291,7 +328,8 @@ def _binding(scope: _Scope, name: str) -> object:
     return result
 
 
-def _lookup(scope: _Scope, name: str) -> str | None:
+def _owner(scope: _Scope, name: str) -> _Scope | None:
+    """The scope whose binding ``name`` refers to from ``scope``, or None."""
     current: _Scope | None = scope
     first = True
     while current is not None:
@@ -305,10 +343,46 @@ def _lookup(scope: _Scope, name: str) -> str | None:
         if how == "nonlocal":
             current, first = current.parent, False
             continue
-        found = _binding(current, name)
-        if found is not _NOT_FOUND:
-            return found  # type: ignore[return-value]
+        if _binding(current, name) is not _NOT_FOUND:
+            return current
         current, first = current.parent, False
+    return None
+
+
+def _lookup(scope: _Scope, name: str) -> str | None:
+    owner = _owner(scope, name)
+    return None if owner is None else _binding(owner, name)  # type: ignore[return-value]
+
+
+def _assigned(scope: _Scope, name: str) -> ast.expr | None:
+    """The value ``name`` is bound to by its one plain assignment in
+    ``scope`` (no import, def, parameter or other binding), else None."""
+    if name in scope.imports or name in scope.defs:
+        return None
+    values = scope.assigns.get(name)
+    return values[0] if values is not None and len(values) == 1 else None
+
+
+def _constant(node: ast.expr, scope: _Scope) -> tuple[ast.expr, _Scope] | None:
+    """A same-file constant behind a Name (``KEY_SIZE``) or a class
+    attribute read through its class (``Algorithm.SHA256``): the assigned
+    value and the scope it is evaluated in. ``self.X``/``cls.X`` are never
+    followed: a subclass may override them."""
+    kind = type(node)
+    if kind is ast.Name:
+        owner = _owner(scope, node.id)  # type: ignore[attr-defined]
+        if owner is None:
+            return None
+        value = _assigned(owner, node.id)  # type: ignore[attr-defined]
+        return None if value is None else (value, owner)
+    if kind is ast.Attribute and type(node.value) is ast.Name:  # type: ignore[attr-defined]
+        name = node.value.id  # type: ignore[attr-defined]
+        owner = _owner(scope, name)
+        body = owner.classes.get(name) if owner is not None else None
+        if body is None or name in owner.imports or name in owner.assigns:  # type: ignore[union-attr]
+            return None
+        value = _assigned(body, node.attr)  # type: ignore[attr-defined]
+        return None if value is None else (value, body)
     return None
 
 
@@ -459,8 +533,8 @@ def _collect(tree: ast.Module) -> list[tuple[ast.expr, _Scope, bool]]:
             _arguments(node.args, inner, scope, todo)  # type: ignore[attr-defined]
             todo.append((node.body, inner))  # type: ignore[attr-defined]
         elif kind is ast.ClassDef:
-            scope.bind_def(node.name)  # type: ignore[attr-defined]
             inner = _Scope("class", scope)
+            scope.bind_class(node.name, inner)  # type: ignore[attr-defined]
             todo = [(n, scope) for n in (*node.decorator_list, *node.bases, *node.keywords)]  # type: ignore[attr-defined]
             todo.extend((s, inner) for s in node.body)  # type: ignore[attr-defined]
         elif kind in _COMPREHENSIONS:
@@ -474,10 +548,14 @@ def _collect(tree: ast.Module) -> list[tuple[ast.expr, _Scope, bool]]:
             continue
         elif kind is ast.Assign:
             targets = node.targets  # type: ignore[attr-defined]
-            if (len(targets) == 1 and type(targets[0]) is ast.Name
-                    and type(node.value) is ast.Call):  # type: ignore[attr-defined]
+            if len(targets) == 1 and type(targets[0]) is ast.Name:
                 scope.bind_assign(targets[0].id, node.value)  # type: ignore[attr-defined]
                 bound.add(id(targets[0]))
+        elif kind is ast.AnnAssign:
+            target = node.target  # type: ignore[attr-defined]
+            if type(target) is ast.Name and node.value is not None:  # type: ignore[attr-defined]
+                scope.bind_assign(target.id, node.value)  # type: ignore[attr-defined]
+                bound.add(id(target))
         elif kind is ast.ExceptHandler or kind is ast.MatchAs or kind is ast.MatchStar:
             if node.name:  # type: ignore[attr-defined]
                 scope.bind_assign(node.name)  # type: ignore[attr-defined]
@@ -519,24 +597,37 @@ def _find_arg(call: ast.Call, arg: _Arg) -> ast.expr | object | None:
     return None
 
 
-def _entry(node: ast.expr, table: _Table | None, scope: _Scope) -> dict | None:
+def _entry(node: ast.expr, table: _Table | None, scope: _Scope, depth: int = 0) -> dict | None:
     kind = type(node)
     if kind is ast.Constant:
         return _literal_entry(node.value, table)  # type: ignore[attr-defined]
-    if table is None:
-        return None
     if kind is ast.Call:
+        if table is None:
+            return None
         func = _resolve(node.func, scope)  # type: ignore[attr-defined]
-        return None if func is None else table.by_symbol(_canonical(func))
-    if kind is ast.Name or kind is ast.Attribute:
-        qualname = _resolve(node, scope)
-        if qualname is not None:
-            return table.by_symbol(_canonical(qualname))
-        if kind is ast.Attribute and table.suffixes:
-            # e.g. MODE_ECB on a cipher module imported in a way we cannot
-            # resolve: the enclosing call already matched a cipher rule.
-            target = table.suffixes.get(node.attr)  # type: ignore[attr-defined]
-            return None if target is None else table.entries[target]
+        if func is not None:
+            return table.by_symbol(_canonical(func))
+        # ``A.H()`` with ``class A: H = hashes.SHA384``: an instance of the constant.
+        constant = _constant(node.func, scope) if depth < _MAX_CONSTANT_DEPTH else None  # type: ignore[attr-defined]
+        if constant is None or type(constant[0]) not in (ast.Name, ast.Attribute):
+            return None
+        return _entry(constant[0], table, constant[1], depth + 1)
+    if kind is not ast.Name and kind is not ast.Attribute:
+        return None
+    qualname = _resolve(node, scope)
+    if qualname is not None and table is not None:
+        entry = table.by_symbol(_canonical(qualname))
+        if entry is not None:
+            return entry
+    if depth < _MAX_CONSTANT_DEPTH:
+        constant = _constant(node, scope)
+        if constant is not None:
+            return _entry(constant[0], table, constant[1], depth + 1)
+    if qualname is None and kind is ast.Attribute and table is not None and table.suffixes:
+        # e.g. MODE_ECB on a cipher module imported in a way we cannot
+        # resolve: the enclosing call already matched a cipher rule.
+        target = table.suffixes.get(node.attr)  # type: ignore[attr-defined]
+        return None if target is None else table.entries[target]
     return None
 
 
@@ -649,10 +740,7 @@ class _Flow:
             if keyword.arg == "usedforsecurity":
                 value = keyword.value
                 return type(value) is ast.Constant and value.value is False  # type: ignore[attr-defined]
-        if self.parents is None:
-            self.parents = {child: node for node in ast.walk(self.tree)
-                            for child in ast.iter_child_nodes(node)}
-        current = self.parents.get(call)
+        current = self.parent_map().get(call)
         while current is not None:
             if type(current) in _FUNCS and _credential(current.name):  # type: ignore[attr-defined]
                 return False
@@ -696,14 +784,66 @@ class _Flow:
                     return True
         return False
 
+    def parent_map(self) -> dict[ast.AST, ast.AST]:
+        if self.parents is None:
+            self.parents = {child: node for node in ast.walk(self.tree)
+                            for child in ast.iter_child_nodes(node)}
+        return self.parents
+
+    def ref_use(self, ref: ast.AST) -> str | None:
+        """Where a reference (a symbol not called) is used: "argument" (a
+        call argument), "dict_value", "other"; None when it is no use of the
+        algorithm at all: a type check (``isinstance``/``issubclass``), a
+        comparison operand, or part of an annotation."""
+        parents = self.parent_map()
+        parent = parents.get(ref)
+        kind = type(parent)
+        if kind is ast.Compare:
+            return None
+        if kind is ast.Tuple and _type_check(parents.get(parent)):
+            return None
+        use = "other"
+        if kind is ast.Call and any(a is ref for a in parent.args):  # type: ignore[union-attr]
+            if _type_check(parent):
+                return None
+            use = "argument"
+        elif kind is ast.keyword:
+            use = "argument"
+        elif kind is ast.Dict and any(v is ref for v in parent.values):  # type: ignore[union-attr]
+            use = "dict_value"
+        child = ref
+        while parent is not None and not isinstance(child, ast.stmt):
+            if getattr(parent, "annotation", None) is child or getattr(parent, "returns", None) is child:
+                return None
+            child, parent = parent, parents.get(parent)
+        return use
+
+    def enclosing_method(self, call: ast.Call) -> str | None:
+        """``m`` when ``call`` is a direct argument (positional or keyword)
+        of a method call ``<receiver>.m(...)``, else None."""
+        parents = self.parent_map()
+        parent = parents.get(call)
+        if type(parent) is ast.keyword:
+            parent = parents.get(parent)
+        elif type(parent) is not ast.Call or not any(a is call for a in parent.args):  # type: ignore[union-attr]
+            return None
+        if type(parent) is not ast.Call or type(parent.func) is not ast.Attribute:  # type: ignore[union-attr]
+            return None
+        return parent.func.attr  # type: ignore[union-attr]
+
+    def dict_siblings(self, ref: ast.AST) -> list[ast.expr]:
+        """The other values of the dict literal ``ref`` is a value of."""
+        table = self.parent_map().get(ref)
+        if type(table) is not ast.Dict:
+            return []
+        return [v for v in table.values if v is not ref]  # type: ignore[attr-defined]
+
     def hmac_table_value(self, ref: ast.AST) -> bool:
         """True for a constructor reference that is a value in a dict literal
         under a string key naming HMAC, directly or one table up (paramiko's
         ``{"hmac-sha1": {"class": sha1, "size": 20}}``): the hash there is an
         HMAC digest, not a bare hash."""
-        if self.parents is None:
-            self.parents = {child: node for node in ast.walk(self.tree)
-                            for child in ast.iter_child_nodes(node)}
+        self.parent_map()
         node = ref
         for _ in range(2):
             table = self.parents.get(node)
@@ -728,10 +868,7 @@ class _Flow:
         for keyword in call.keywords:
             if keyword.arg != "usedforsecurity" and id(keyword.value) not in used:
                 return False
-        if self.parents is None:
-            self.parents = {child: node for node in ast.walk(self.tree)
-                            for child in ast.iter_child_nodes(node)}
-        parents = self.parents
+        parents = self.parent_map()
         parent = parents.get(call)
         if type(parent) is ast.Attribute:
             return parent.attr in _METADATA_ATTRS  # type: ignore[attr-defined]
@@ -910,8 +1047,25 @@ def _apply(rule: _Rule, node: ast.expr, canonical: str, evidence: str, scope: _S
         if entry is not None:
             for target, source in rule.self_fields.items():
                 base[target] = entry[source]
+    if rule.within:
+        method = flow.enclosing_method(node) if type(node) is ast.Call else None  # type: ignore[arg-type]
+        patch = rule.within.get(method) if method is not None else None
+        if patch is None:
+            return
+        base.update(patch)
     variants = [base]
     used: list[int] = []
+    if rule.siblings is not None and type(node) is not ast.Call:
+        table, fields = rule.siblings
+        patches = []
+        for sibling in flow.dict_siblings(node):
+            entry = _entry(sibling, table, scope)
+            if entry is not None:
+                patch = {t: entry[s] for t, s in fields.items()}
+                if patch not in patches:
+                    patches.append(patch)
+        if patches:
+            variants = [{**base, **p} for p in patches]
     if type(node) is ast.Call:
         for arg in rule.args:
             value = _find_arg(node, arg)  # type: ignore[arg-type]
@@ -956,8 +1110,15 @@ def _apply(rule: _Rule, node: ast.expr, canonical: str, evidence: str, scope: _S
         consumed.update(used)
 
 
-# The hashlib-constructor rule, whose references in an HMAC table are HMACs.
-_HASH_RULE = "ZCB-PY-0001"
+# Hash rules whose references in an HMAC table are HMACs (hashlib
+# constructors and cryptography hash classes).
+_HASH_RULES = frozenset({"ZCB-PY-0001", "ZCB-PY-0026"})
+
+
+def _type_check(node: ast.AST | None) -> bool:
+    """``isinstance(...)`` / ``issubclass(...)``."""
+    return (type(node) is ast.Call and type(node.func) is ast.Name  # type: ignore[union-attr]
+            and node.func.id in _TYPE_CHECKS)  # type: ignore[union-attr]
 
 
 def _hash_name(family: str, parameter: str) -> str:
@@ -985,12 +1146,17 @@ def detect_source(tree: ast.Module, file_path: str) -> list[dict]:
             continue
         canonical = _canonical(qualname)
         rule = (_CALL_RULES if is_call else _REF_RULES).get(canonical)
-        if rule is not None:
-            first = len(out)
-            _apply(rule, node, canonical, qualname, scope, consumed, out, file_path, flow)
-            if not is_call and rule.id == _HASH_RULE and flow.hmac_table_value(node):
-                for d in out[first:]:
-                    d.update(family="HMAC", primitive="mac", parameter=_hash_name(d["family"], d["parameter"]))
+        if rule is None:
+            continue
+        if not is_call:
+            use = flow.ref_use(node)
+            if use is None or (rule.ref_in != "any" and use != rule.ref_in):
+                continue
+        first = len(out)
+        _apply(rule, node, canonical, qualname, scope, consumed, out, file_path, flow)
+        if not is_call and rule.id in _HASH_RULES and flow.hmac_table_value(node):
+            for d in out[first:]:
+                d.update(family="HMAC", primitive="mac", parameter=_hash_name(d["family"], d["parameter"]))
     return out
 
 

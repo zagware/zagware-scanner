@@ -73,14 +73,17 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
     (f"{CRY}.ciphers import Cipher, algorithms, modes\nCipher(algorithms.AES(k), modes.ECB())\n"
      "from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES\nCipher(TripleDES(k), mode=modes.CBC(iv))\n",
      {("ZCB-PY-0022", "AES", "", "ecb"), ("ZCB-PY-0022", "3DES", "", "cbc")}),
+    # Cipher reads its algorithm through the once-assigned `algo` too
     (f"{CRY}.ciphers import Cipher, algorithms\nalgo = algorithms.ARC4(k)\nCipher(algo, None)\nalgorithms.AES256(k)\n",
-     {("ZCB-PY-0023", "RC4", "", ""), ("ZCB-PY-0023", "AES", "256", "")}),
+     {("ZCB-PY-0023", "RC4", "", ""), ("ZCB-PY-0023", "AES", "256", ""), ("ZCB-PY-0022", "RC4", "", "")}),
     (f"{CRY}.ciphers.aead import ChaCha20Poly1305, AESCCM\nChaCha20Poly1305(k)\nAESCCM(k)\n",
      {("ZCB-PY-0024", "ChaCha20-Poly1305", "256", ""), ("ZCB-PY-0024", "AES", "", "ccm")}),
     (f"{CRY}.ciphers.aead import AESSIV\nAESSIV.generate_key(bit_length=512)\nAESSIV.generate_key(n)\n",
      {("ZCB-PY-0025", "AES", "512", "siv"), ("ZCB-PY-0025", "AES", "", "siv")}),
-    (f"{CRY} import hashes\nhashes.MD5()\nhashes.SHA3_256()\nhashes.Hash(hashes.SHA1())\n",
-     {("ZCB-PY-0026", "MD5", "", ""), ("ZCB-PY-0026", "SHA-3", "256", ""), ("ZCB-PY-0026", "SHA-1", "", "")}),
+    (f"{CRY} import hashes\nhashes.MD5()\nhashes.SHA3_256()\nhashes.Hash(hashes.SHA1())\n"
+     "class A:\n    SHA384: ClassVar[type[hashes.HashAlgorithm]] = hashes.SHA384\n",
+     {("ZCB-PY-0026", "MD5", "", ""), ("ZCB-PY-0026", "SHA-3", "256", ""), ("ZCB-PY-0026", "SHA-1", "", ""),
+      ("ZCB-PY-0026", "SHA-2", "384", "")}),
     (f"{CRY} import hashes, hmac\nhmac.HMAC(k, hashes.SHA512())\n", {("ZCB-PY-0027", "HMAC", "SHA-512", "")}),
     (f"{CRY}.kdf.pbkdf2 import PBKDF2HMAC\n{CRY} import hashes\n"
      "PBKDF2HMAC(algorithm=hashes.SHA1(), length=32, salt=s, iterations=1)\n", {("ZCB-PY-0028", "PBKDF2", "SHA-1", "")}),
@@ -96,7 +99,7 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
     ("from Crypto.Cipher import ARC4, ChaCha20_Poly1305, Salsa20\nARC4.new(k)\nChaCha20_Poly1305.new(key=k)\nSalsa20.new(key=k)\n",
      {("ZCB-PY-0034", "RC4", "", ""), ("ZCB-PY-0034", "ChaCha20-Poly1305", "256", ""), ("ZCB-PY-0034", "Salsa20", "", "")}),
     ("from Crypto.Cipher import DES\nmode = DES.MODE_ECB\nDES.new(k, mode)\n",
-     {("ZCB-PY-0035", "DES", "", "ecb"), ("ZCB-PY-0033", "DES", "", "")}),
+     {("ZCB-PY-0035", "DES", "", "ecb"), ("ZCB-PY-0033", "DES", "", "ecb")}),
     ("from Crypto.Hash import SHA256, MD5\nSHA256.new(b'')\nMD5.new()\n",
      {("ZCB-PY-0036", "SHA-2", "256", ""), ("ZCB-PY-0036", "MD5", "", "")}),
     ("from Crypto.Hash import HMAC, SHA256\nHMAC.new(k, digestmod=SHA256)\nHMAC.new(k, b'msg')\n",
@@ -154,6 +157,22 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
      {("ZCB-PY-0075", "ML-KEM", "768", "")}),
     (f"{ASYM}.mlkem import MLKEM1024PrivateKey\nMLKEM1024PrivateKey.from_seed_bytes(s)\n",
      {("ZCB-PY-0076", "ML-KEM", "1024", "")}),
+    (f"{ASYM} import padding\nk.sign(m, padding.PSS(mgf=padding.MGF1(h), salt_length=padding.PSS.MAX_LENGTH), h)\n",
+     {("ZCB-PY-0077", "RSA", "", "pss")}),
+    (f"{ASYM} import padding\nk.encrypt(m, padding.OAEP(mgf=padding.MGF1(h), algorithm=h, label=None))\n",
+     {("ZCB-PY-0078", "RSA", "", "")}),
+    (f"{ASYM} import padding\nk.sign(m, padding.PKCS1v15(), h)\nk.verify(s, m, padding=padding.PKCS1v15(), algorithm=h)\n"
+     "k.decrypt(c, padding.PKCS1v15())\n",
+     {("ZCB-PY-0079", "RSA", "", "pkcs1v15"), ("ZCB-PY-0079", "RSA", "", "")}),
+    (f"{ASYM}.ec import SECP256K1\n{ASYM} import ec\nECAlgorithm(SHA256, SECP256K1)\nCurve(curve=ec.SECP384R1)\n",
+     {("ZCB-PY-0080", "ECDSA", "secp256k1", ""), ("ZCB-PY-0080", "ECDSA", "P-384", "")}),
+    (f"{CRY}.ciphers import algorithms, modes\n"
+     "from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES\n"
+     "INFO = {'aes128-ctr': {'class': algorithms.AES, 'mode': modes.CTR, 'key-size': 16},\n"
+     "        '3des-cbc': {'class': TripleDES, 'mode': modes.CBC}, 'bf': {'cipher': algorithms.Blowfish}}\n",
+     {("ZCB-PY-0081", "AES", "", "ctr"), ("ZCB-PY-0081", "3DES", "", "cbc"), ("ZCB-PY-0081", "Blowfish", "", "")}),
+    (f"{CRY}.ciphers import aead\nINFO = {{'aes256-gcm': {{'class': aead.AESGCM, 'key-size': 32}}}}\n",
+     {("ZCB-PY-0082", "AES", "", "gcm")}),
 ]
 
 POSITIVE_EXTRA: list[tuple[str, set[tuple[str, str, str, str]]]] = [
@@ -215,7 +234,66 @@ NEGATIVE = {
         "import os, hashlib\nfrom hashlib import sha1\nx = os.urandom(sha1().digest_size)\n"
         "bs = hashlib.md5().block_size\nn = hashlib.new('sha1').name\n"
         "def f():\n    h = sha1()\n    return h.digest_size + h.block_size\n"),
+    # a reference that only checks a type or compares is no use of the algorithm
+    "type checks, comparisons and annotations": (
+        f"{CRY} import hashes\n{ASYM} import ec\n"
+        "isinstance(c, ec.SECP256R1)\nissubclass(a, (hashes.SHA1, hashes.MD5))\nif a is hashes.SHA1:\n    pass\n"
+        "def f(h: hashes.SHA256) -> hashes.SHA512:\n    pass\nx: hashes.MD5\nhashes.SHA256.digest_size\n"),
+    "PKCS1v15 not passed to a key operation": (
+        f"{ASYM} import padding\npad = padding.PKCS1v15()\nk.sign(m, pad, h)\nwrap(padding.PKCS1v15())\n"),
+    "curve class outside an argument": f"{ASYM} import ec\nCURVES = [ec.SECP256R1]\nc = ec.SECP384R1\n",
+    "cipher class outside a dict value": (
+        f"{CRY}.ciphers import algorithms\nCIPHERS = [algorithms.AES]\nregister(algorithms.TripleDES)\n"),
 }
+
+
+CONSTANTS = {
+    "module constant": (
+        f"{ASYM} import rsa\nKEY_SIZE = 1024\nrsa.generate_private_key(65537, KEY_SIZE)\n",
+        {("ZCB-PY-0011", "RSA", "1024", "")}),
+    "constant through a constant": (
+        "import hashlib\nNAME = 'sha256'\nALG = NAME\nhashlib.new(ALG)\n", {("ZCB-PY-0002", "SHA-2", "256", "")}),
+    "annotated class constant read through its class": (
+        f"{CRY} import hashes, hmac\nclass A:\n    H: type = hashes.SHA384\n"
+        "    def mac(self, k):\n        return hmac.HMAC(k, A.H())\n"
+        "hmac.HMAC(k, A.H)\n",
+        {("ZCB-PY-0026", "SHA-2", "384", ""), ("ZCB-PY-0027", "HMAC", "SHA-384", "")}),
+    "local constant": (
+        f"{ASYM} import ec\ndef f():\n    curve = ec.SECP384R1()\n    return ec.generate_private_key(curve)\n",
+        {("ZCB-PY-0012", "ECDSA", "P-384", "")}),
+    "rebound name is not a constant": (
+        f"{ASYM} import rsa\nsize = 1024\nif strong:\n    size = 4096\nrsa.generate_private_key(65537, size)\n",
+        {("ZCB-PY-0011", "RSA", "", "")}),
+    "self attribute is never followed (a subclass may override it)": (
+        f"{ASYM} import rsa\nclass K:\n    SIZE = 1024\n    def g(self):\n"
+        "        return rsa.generate_private_key(65537, self.SIZE)\n",
+        {("ZCB-PY-0011", "RSA", "", "")}),
+    "parameter is not a constant": (
+        "import hashlib\nALG = 'md5'\ndef f(ALG):\n    return hashlib.new(ALG)\n", set()),
+}
+
+
+@pytest.mark.parametrize("source,expected", CONSTANTS.values(), ids=CONSTANTS.keys())
+def test_same_file_constants(tmp_path, source, expected):
+    assert _scan_src(tmp_path, source) == expected
+
+
+def test_padding_lines_and_modes(tmp_path):
+    """pyjwt's RS256 / PS256: the padding call's line, PSS vs PKCS#1 v1.5 as the mode."""
+    _write(tmp_path, "m.py", f"""\
+        {ASYM} import padding
+        def sign(key, msg, h):
+            return key.sign(msg, padding.PKCS1v15(), h())
+        def sign_pss(key, msg, h):
+            return key.sign(
+                msg,
+                padding.PSS(mgf=padding.MGF1(h()), salt_length=h().digest_size),
+                h(),
+            )
+        """)
+    found = det.scan(str(tmp_path), _never)
+    assert [(d["line"], d["family"], d["primitive"], d["mode"]) for d in found] == [
+        (3, "RSA", "signature", "pkcs1v15"), (7, "RSA", "signature", "pss")]
 
 
 @pytest.mark.parametrize("source", NEGATIVE.values(), ids=NEGATIVE.keys())
@@ -320,6 +398,7 @@ def test_fixture_python_app_full_set():
         (16, "ZCB-PY-0001", "algorithm", "hash", "SHA-2", "256", ""),
         (21, "ZCB-PY-0011", "algorithm", "pke", "RSA", "2048", ""),
         (22, "ZCB-PY-0026", "algorithm", "hash", "SHA-2", "256", ""),
+        (22, "ZCB-PY-0079", "algorithm", "signature", "RSA", "", "pkcs1v15"),
         (26, "ZCB-PY-0011", "algorithm", "pke", "RSA", "1024", ""),
         (30, "ZCB-PY-0012", "algorithm", "signature", "ECDSA", "P-256", ""),
         (31, "ZCB-PY-0015", "algorithm", "signature", "ECDSA", "", ""),

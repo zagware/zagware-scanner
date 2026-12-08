@@ -2,10 +2,10 @@
   "schema": 1,
   "header": {
     "description": "Detection rules for zagware-cryptoscan-go (detectors zagware:go and zagware:keys). Rules are data: adding coverage means adding entries here, not branches in the code. Rule ids are stable and never reused; retire a rule by deleting it, never by renumbering.",
-    "sources": "Go standard library (crypto/*, go1.26; crypto/mldsa is go1.27+) and golang.org/x/crypto public APIs; OIDs from RFC 8017, RFC 5480, RFC 3279, RFC 8410 and the NIST CSOR arcs (FIPS 203/204/205). No mappings were ported from sonar-cryptography.",
+    "sources": "Go standard library (crypto/*, go1.26; crypto/mldsa is go1.27+), golang.org/x/crypto and filippo.io/hpke public APIs; OIDs from RFC 8017, RFC 5480, RFC 3279, RFC 8410 and the NIST CSOR arcs (FIPS 203/204/205). No mappings were ported from sonar-cryptography.",
     "symbols": "A symbol is <import path>.<identifier>, after import-alias resolution.",
-    "match": "call: a call of the symbol. ref: any reference to the symbol (package variables). block_mode: a crypto/cipher mode constructor whose block argument is a local variable assigned from a provides_block rule in the same function; the detection takes that rule's family and parameter. field: a <type>{<field>: v} composite literal, or (assign: true) any x.<field> = v assignment, where v resolves through the rule's asset lookup.",
-    "parameter_from": "callee: lookups[table][symbol]. symbol: the argument's symbol (a call's callee, or a function value) through lookups[table]. int: an integer literal argument (also via a const or single local assignment), optionally through lookups[table]. byte_len: the byte length of a trivially known key argument (make([]byte, N), []byte(\"...\"), a [N]byte array) through lookups[table]. Anything else yields \"\"."
+    "match": "call: a call of the symbol. ref: any reference to the symbol (package variables, type names). value: the symbol used directly as a call argument or a composite-literal element (a map literal's values, not its keys); the detection takes its family and parameter from asset_lookups[values.table][symbol]. block_mode: a crypto/cipher mode constructor whose block argument is a local variable assigned from a provides_block rule in the same function; the detection takes that rule's family and parameter. field: a <type>{<field>: v} composite literal, or (assign: true) any x.<field> = v assignment, where v resolves through the rule's asset lookup.",
+    "parameter_from": "callee: lookups[table][symbol]. symbol: the argument's symbol (a call's callee, or a function value) through lookups[table]. int: an integer literal argument (also via a const or single local assignment), optionally through lookups[table]. byte_len: the byte length of a trivially known key argument (make([]byte, N), []byte(\"...\"), a [N]byte array) through lookups[table]. asset: the argument's symbol (as for symbol) through asset_lookups[table], whose entry sets family and parameter; an argument without an entry drops the detection. Anything else yields \"\"."
   },
   "vocabulary": {
     "asset_types": ["algorithm", "protocol", "related-crypto-material"],
@@ -44,6 +44,8 @@
       "golang.org/x/crypto/ripemd160.New": "RIPEMD-160",
       "crypto/hpke.HKDFSHA256": "SHA-256", "crypto/hpke.HKDFSHA384": "SHA-384",
       "crypto/hpke.HKDFSHA512": "SHA-512",
+      "filippo.io/hpke.HKDFSHA256": "SHA-256", "filippo.io/hpke.HKDFSHA384": "SHA-384",
+      "filippo.io/hpke.HKDFSHA512": "SHA-512",
       "crypto.MD4": "MD4", "crypto.MD5": "MD5", "crypto.SHA1": "SHA-1",
       "crypto.SHA224": "SHA-224", "crypto.SHA256": "SHA-256", "crypto.SHA384": "SHA-384", "crypto.SHA512": "SHA-512",
       "crypto.SHA512_224": "SHA-512/224", "crypto.SHA512_256": "SHA-512/256",
@@ -51,13 +53,22 @@
       "crypto.RIPEMD160": "RIPEMD-160"
     },
     "mldsa_params": {"crypto/mldsa.MLDSA44": "44", "crypto/mldsa.MLDSA65": "65", "crypto/mldsa.MLDSA87": "87"},
-    "hpke_kems": {"crypto/hpke.MLKEM768": "768", "crypto/hpke.MLKEM1024": "1024"},
+    "hpke_kems": {
+      "crypto/hpke.MLKEM768": "768", "crypto/hpke.MLKEM1024": "1024",
+      "filippo.io/hpke.MLKEM768": "768", "filippo.io/hpke.MLKEM1024": "1024"
+    },
     "hpke_hybrids": {
       "crypto/hpke.MLKEM768X25519": "X25519MLKEM768",
       "crypto/hpke.MLKEM768P256": "SecP256r1MLKEM768",
-      "crypto/hpke.MLKEM1024P384": "SecP384r1MLKEM1024"
+      "crypto/hpke.MLKEM1024P384": "SecP384r1MLKEM1024",
+      "filippo.io/hpke.MLKEM768X25519": "X25519MLKEM768",
+      "filippo.io/hpke.MLKEM768P256": "SecP256r1MLKEM768",
+      "filippo.io/hpke.MLKEM1024P384": "SecP384r1MLKEM1024"
     },
-    "hpke_aes_bits": {"crypto/hpke.AES128GCM": "128", "crypto/hpke.AES256GCM": "256"},
+    "hpke_aes_bits": {
+      "crypto/hpke.AES128GCM": "128", "crypto/hpke.AES256GCM": "256",
+      "filippo.io/hpke.AES128GCM": "128", "filippo.io/hpke.AES256GCM": "256"
+    },
     "blake2_bits": {
       "golang.org/x/crypto/blake2b.Sum256": "256", "golang.org/x/crypto/blake2b.Sum384": "384",
       "golang.org/x/crypto/blake2b.Sum512": "512", "golang.org/x/crypto/blake2b.New256": "256",
@@ -90,6 +101,23 @@
       "crypto/tls.SecP256r1MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP256r1MLKEM768"},
       "crypto/tls.SecP384r1MLKEM1024": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP384r1MLKEM1024"},
       "crypto/tls.*MLKEM*": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "$name"}
+    },
+    "crypto_hashes": {
+      "crypto.MD4": {"family": "MD4"}, "crypto.MD5": {"family": "MD5"}, "crypto.SHA1": {"family": "SHA-1"},
+      "crypto.SHA224": {"family": "SHA-2", "parameter": "224"}, "crypto.SHA256": {"family": "SHA-2", "parameter": "256"},
+      "crypto.SHA384": {"family": "SHA-2", "parameter": "384"}, "crypto.SHA512": {"family": "SHA-2", "parameter": "512"},
+      "crypto.SHA512_224": {"family": "SHA-2", "parameter": "224"}, "crypto.SHA512_256": {"family": "SHA-2", "parameter": "256"},
+      "crypto.SHA3_224": {"family": "SHA-3", "parameter": "224"}, "crypto.SHA3_256": {"family": "SHA-3", "parameter": "256"},
+      "crypto.SHA3_384": {"family": "SHA-3", "parameter": "384"}, "crypto.SHA3_512": {"family": "SHA-3", "parameter": "512"},
+      "crypto.RIPEMD160": {"family": "RIPEMD-160"},
+      "crypto.BLAKE2s_256": {"family": "BLAKE2", "parameter": "256"}, "crypto.BLAKE2b_256": {"family": "BLAKE2", "parameter": "256"},
+      "crypto.BLAKE2b_384": {"family": "BLAKE2", "parameter": "384"}, "crypto.BLAKE2b_512": {"family": "BLAKE2", "parameter": "512"}
+    },
+    "hpke_dh_curves": {
+      "crypto/ecdh.P256": {"family": "ECDH", "parameter": "P-256"},
+      "crypto/ecdh.P384": {"family": "ECDH", "parameter": "P-384"},
+      "crypto/ecdh.P521": {"family": "ECDH", "parameter": "P-521"},
+      "crypto/ecdh.X25519": {"family": "X25519"}
     }
   },
   "go_rules": [
@@ -119,7 +147,7 @@
     {"id": "ZCB-GO-0024", "match": "block_mode", "symbols": ["crypto/cipher.NewOFB"], "block_arg": 0, "asset_type": "algorithm", "primitive": "block-cipher", "mode": "ofb", "note": "OFB mode (deprecated in Go 1.24) over a block cipher created in the same function."},
     {"id": "ZCB-GO-0025", "match": "call", "symbols": ["crypto/rsa.GenerateKey"], "asset_type": "algorithm", "primitive": "pke", "family": "RSA", "parameter_from": {"via": "int", "arg": 1}, "note": "RSA key generation; modulus bits from the literal bits argument."},
     {"id": "ZCB-GO-0026", "match": "call", "symbols": ["crypto/rsa.GenerateMultiPrimeKey"], "asset_type": "algorithm", "primitive": "pke", "family": "RSA", "parameter_from": {"via": "int", "arg": 2}, "note": "Multi-prime RSA key generation; modulus bits from the literal bits argument."},
-    {"id": "ZCB-GO-0027", "match": "call", "symbols": ["crypto/rsa.SignPKCS1v15", "crypto/rsa.SignPSS", "crypto/rsa.VerifyPKCS1v15", "crypto/rsa.VerifyPSS"], "asset_type": "algorithm", "primitive": "signature", "family": "RSA", "note": "RSA signature (PKCS#1 v1.5 or PSS); key size is not visible at the call."},
+    {"id": "ZCB-GO-0027", "match": "call", "symbols": ["crypto/rsa.SignPKCS1v15", "crypto/rsa.VerifyPKCS1v15"], "asset_type": "algorithm", "primitive": "signature", "family": "RSA", "mode": "pkcs1v15", "note": "RSA signature with PKCS#1 v1.5 padding (the function name proves it); key size is not visible at the call."},
     {"id": "ZCB-GO-0028", "match": "call", "symbols": ["crypto/rsa.EncryptOAEP", "crypto/rsa.EncryptOAEPWithOptions", "crypto/rsa.DecryptOAEP", "crypto/rsa.EncryptPKCS1v15", "crypto/rsa.DecryptPKCS1v15", "crypto/rsa.DecryptPKCS1v15SessionKey"], "asset_type": "algorithm", "primitive": "pke", "family": "RSA", "note": "RSA encryption (OAEP or PKCS#1 v1.5); key size is not visible at the call."},
     {"id": "ZCB-GO-0029", "match": "call", "symbols": ["crypto/ecdsa.GenerateKey"], "asset_type": "algorithm", "primitive": "signature", "family": "ECDSA", "parameter_from": {"via": "symbol", "arg": 0, "table": "ec_curves"}, "note": "ECDSA key generation; curve from the elliptic.P* argument."},
     {"id": "ZCB-GO-0030", "match": "call", "symbols": ["crypto/ecdsa.Sign", "crypto/ecdsa.SignASN1", "crypto/ecdsa.Verify", "crypto/ecdsa.VerifyASN1"], "asset_type": "algorithm", "primitive": "signature", "family": "ECDSA", "note": "ECDSA signature; curve is not visible at the call."},
@@ -137,11 +165,11 @@
     {"id": "ZCB-GO-0042", "match": "call", "symbols": ["crypto/hkdf.Key", "crypto/hkdf.Extract", "crypto/hkdf.Expand"], "asset_type": "algorithm", "primitive": "kdf", "family": "HKDF", "parameter_from": {"via": "symbol", "arg": 0, "table": "hash_names"}, "note": "HKDF (go1.24+ stdlib); parameter is the hash constructor argument."},
     {"id": "ZCB-GO-0043", "match": "call", "symbols": ["crypto/rand.Read", "crypto/rand.Int", "crypto/rand.Prime", "crypto/rand.Text"], "asset_type": "algorithm", "primitive": "drbg", "family": "CSPRNG", "note": "OS-backed CSPRNG call (inventory only)."},
     {"id": "ZCB-GO-0044", "match": "ref", "symbols": ["crypto/rand.Reader"], "asset_type": "algorithm", "primitive": "drbg", "family": "CSPRNG", "note": "OS-backed CSPRNG reader passed to key generation or signing (inventory only)."},
-    {"id": "ZCB-GO-0045", "match": "call", "symbols": ["crypto/hpke.MLKEM768", "crypto/hpke.MLKEM1024"], "asset_type": "algorithm", "primitive": "kem", "family": "ML-KEM", "parameter_from": {"via": "callee", "table": "hpke_kems"}, "note": "HPKE with a pure ML-KEM KEM (go1.26 crypto/hpke)."},
-    {"id": "ZCB-GO-0046", "match": "call", "symbols": ["crypto/hpke.MLKEM768X25519", "crypto/hpke.MLKEM768P256", "crypto/hpke.MLKEM1024P384"], "asset_type": "algorithm", "primitive": "kem", "family": "Hybrid-KEM", "parameter_from": {"via": "callee", "table": "hpke_hybrids"}, "note": "HPKE with a hybrid ML-KEM + ECDH KEM; parameter is the equivalent TLS group name."},
-    {"id": "ZCB-GO-0047", "match": "call", "symbols": ["crypto/hpke.AES128GCM", "crypto/hpke.AES256GCM"], "asset_type": "algorithm", "primitive": "ae", "family": "AES", "mode": "gcm", "parameter_from": {"via": "callee", "table": "hpke_aes_bits"}, "note": "HPKE AEAD: AES-GCM."},
-    {"id": "ZCB-GO-0048", "match": "call", "symbols": ["crypto/hpke.ChaCha20Poly1305"], "asset_type": "algorithm", "primitive": "ae", "family": "ChaCha20-Poly1305", "note": "HPKE AEAD: ChaCha20-Poly1305."},
-    {"id": "ZCB-GO-0049", "match": "call", "symbols": ["crypto/hpke.HKDFSHA256", "crypto/hpke.HKDFSHA384", "crypto/hpke.HKDFSHA512"], "asset_type": "algorithm", "primitive": "kdf", "family": "HKDF", "parameter_from": {"via": "callee", "table": "hash_names"}, "note": "HPKE KDF: HKDF."},
+    {"id": "ZCB-GO-0045", "match": "call", "symbols": ["crypto/hpke.MLKEM768", "crypto/hpke.MLKEM1024", "filippo.io/hpke.MLKEM768", "filippo.io/hpke.MLKEM1024"], "asset_type": "algorithm", "primitive": "kem", "family": "ML-KEM", "parameter_from": {"via": "callee", "table": "hpke_kems"}, "note": "HPKE with a pure ML-KEM KEM (go1.26 crypto/hpke, or its filippo.io/hpke backport)."},
+    {"id": "ZCB-GO-0046", "match": "call", "symbols": ["crypto/hpke.MLKEM768X25519", "crypto/hpke.MLKEM768P256", "crypto/hpke.MLKEM1024P384", "filippo.io/hpke.MLKEM768X25519", "filippo.io/hpke.MLKEM768P256", "filippo.io/hpke.MLKEM1024P384"], "asset_type": "algorithm", "primitive": "kem", "family": "Hybrid-KEM", "parameter_from": {"via": "callee", "table": "hpke_hybrids"}, "note": "HPKE with a hybrid ML-KEM + ECDH KEM (crypto/hpke or filippo.io/hpke); parameter is the equivalent TLS group name."},
+    {"id": "ZCB-GO-0047", "match": "call", "symbols": ["crypto/hpke.AES128GCM", "crypto/hpke.AES256GCM", "filippo.io/hpke.AES128GCM", "filippo.io/hpke.AES256GCM"], "asset_type": "algorithm", "primitive": "ae", "family": "AES", "mode": "gcm", "parameter_from": {"via": "callee", "table": "hpke_aes_bits"}, "note": "HPKE AEAD: AES-GCM (crypto/hpke or filippo.io/hpke)."},
+    {"id": "ZCB-GO-0048", "match": "call", "symbols": ["crypto/hpke.ChaCha20Poly1305", "filippo.io/hpke.ChaCha20Poly1305"], "asset_type": "algorithm", "primitive": "ae", "family": "ChaCha20-Poly1305", "note": "HPKE AEAD: ChaCha20-Poly1305 (crypto/hpke or filippo.io/hpke)."},
+    {"id": "ZCB-GO-0049", "match": "call", "symbols": ["crypto/hpke.HKDFSHA256", "crypto/hpke.HKDFSHA384", "crypto/hpke.HKDFSHA512", "filippo.io/hpke.HKDFSHA256", "filippo.io/hpke.HKDFSHA384", "filippo.io/hpke.HKDFSHA512"], "asset_type": "algorithm", "primitive": "kdf", "family": "HKDF", "parameter_from": {"via": "callee", "table": "hash_names"}, "note": "HPKE KDF: HKDF (crypto/hpke or filippo.io/hpke)."},
     {"id": "ZCB-GO-0050", "match": "call", "symbols": ["golang.org/x/crypto/md4.New"], "asset_type": "algorithm", "primitive": "hash", "family": "MD4", "note": "MD4 digest."},
     {"id": "ZCB-GO-0051", "match": "call", "symbols": ["golang.org/x/crypto/ripemd160.New"], "asset_type": "algorithm", "primitive": "hash", "family": "RIPEMD-160", "note": "RIPEMD-160 digest."},
     {"id": "ZCB-GO-0052", "match": "call", "symbols": ["golang.org/x/crypto/blowfish.NewCipher", "golang.org/x/crypto/blowfish.NewSaltedCipher"], "asset_type": "algorithm", "primitive": "block-cipher", "family": "Blowfish", "provides_block": true, "note": "Blowfish block cipher (64-bit block)."},
@@ -166,7 +194,12 @@
     {"id": "ZCB-GO-0071", "match": "field", "type": "crypto/tls.Config", "field": "MinVersion", "assign": true, "values": {"from": "value", "table": "tls_versions"}, "asset_type": "protocol", "primitive": "other", "note": "Minimum TLS/SSL version; only tls.Version* constants in this field position count, never comparisons."},
     {"id": "ZCB-GO-0072", "match": "field", "type": "crypto/tls.Config", "field": "MaxVersion", "assign": true, "values": {"from": "value", "table": "tls_versions"}, "asset_type": "protocol", "primitive": "other", "note": "Maximum TLS/SSL version; only tls.Version* constants in this field position count, never comparisons."},
     {"id": "ZCB-GO-0073", "match": "field", "type": "crypto/tls.Config", "field": "CipherSuites", "assign": true, "values": {"from": "elements", "table": "tls_weak_suites"}, "asset_type": "algorithm", "primitive": "other", "note": "Explicit cipher-suite list; only RC4 and 3DES suites are reported."},
-    {"id": "ZCB-GO-0074", "match": "field", "type": "crypto/tls.Config", "field": "CurvePreferences", "assign": true, "values": {"from": "elements", "table": "tls_curves"}, "asset_type": "algorithm", "primitive": "key-agree", "note": "Explicit key-exchange group list (classical curves and hybrid ML-KEM groups)."}
+    {"id": "ZCB-GO-0074", "match": "field", "type": "crypto/tls.Config", "field": "CurvePreferences", "assign": true, "values": {"from": "elements", "table": "tls_curves"}, "asset_type": "algorithm", "primitive": "key-agree", "note": "Explicit key-exchange group list (classical curves and hybrid ML-KEM groups)."},
+    {"id": "ZCB-GO-0075", "match": "call", "symbols": ["crypto/hpke.DHKEM", "filippo.io/hpke.DHKEM"], "asset_type": "algorithm", "primitive": "kem", "parameter_from": {"via": "asset", "arg": 0, "table": "hpke_dh_curves"}, "note": "HPKE DHKEM over the crypto/ecdh curve passed as its argument (DHKEM(P-256) is ECDH P-256, DHKEM(X25519) is X25519); an unresolved curve is not reported."},
+    {"id": "ZCB-GO-0076", "match": "ref", "symbols": ["crypto/mlkem.EncapsulationKey768", "crypto/mlkem.DecapsulationKey768"], "asset_type": "algorithm", "primitive": "kem", "family": "ML-KEM", "parameter": "768", "note": "ML-KEM-768 key type (FIPS 203) named in a parameter, field, variable or conversion."},
+    {"id": "ZCB-GO-0077", "match": "ref", "symbols": ["crypto/mlkem.EncapsulationKey1024", "crypto/mlkem.DecapsulationKey1024"], "asset_type": "algorithm", "primitive": "kem", "family": "ML-KEM", "parameter": "1024", "note": "ML-KEM-1024 key type (FIPS 203) named in a parameter, field, variable or conversion."},
+    {"id": "ZCB-GO-0078", "match": "value", "symbols": ["crypto.MD4", "crypto.MD5", "crypto.SHA1", "crypto.SHA224", "crypto.SHA256", "crypto.SHA384", "crypto.SHA512", "crypto.SHA512_224", "crypto.SHA512_256", "crypto.SHA3_224", "crypto.SHA3_256", "crypto.SHA3_384", "crypto.SHA3_512", "crypto.RIPEMD160", "crypto.BLAKE2s_256", "crypto.BLAKE2b_256", "crypto.BLAKE2b_384", "crypto.BLAKE2b_512"], "values": {"from": "value", "table": "crypto_hashes"}, "asset_type": "algorithm", "primitive": "hash", "note": "crypto.Hash constant passed as a value: a call argument (rsa.SignPSS(r, k, crypto.SHA256, ...)) or a composite-literal element (a signing-method table such as {\"HS256\", crypto.SHA256}). Comparisons and switch cases are not reported."},
+    {"id": "ZCB-GO-0079", "match": "call", "symbols": ["crypto/rsa.SignPSS", "crypto/rsa.VerifyPSS"], "asset_type": "algorithm", "primitive": "signature", "family": "RSA", "mode": "pss", "note": "RSA signature with PSS padding (the function name proves it); key size is not visible at the call."}
   ],
   "key_oids": {
     "1.2.840.113549.1.1.1": {"family": "RSA", "primitive": "pke", "size": "rsa"},

@@ -11,6 +11,7 @@ Expected detections (file, line, rule, family/parameter/mode):
 | `src/Legacy/LegacyCrypto.cs` | 20 | ZCB-CS-0003 | AES 128 ecb (`Aes.Create`, then `Mode = CipherMode.ECB` and `KeySize = 128`) |
 | `src/Legacy/LegacyCrypto.cs` | 27 | ZCB-CS-0005 | RSA 1024 (`RSA.Create`) |
 | `src/Legacy/LegacyCrypto.cs` | 30 | ZCB-CS-0011 | SHA-1 (`HashAlgorithmName.SHA1`) |
+| `src/Legacy/LegacyCrypto.cs` | 30 | ZCB-CS-0031 | RSA pkcs1v15 (`RSASignaturePadding.Pkcs1`) |
 | `src/Legacy/LegacyCrypto.cs` | 34 | ZCB-CS-0007 | PBKDF2 SHA-1 (`new Rfc2898DeriveBytes`, the SHA-1 default) |
 | `src/Legacy/LegacyCrypto.cs` | 38 | ZCB-CS-0002 | HMAC SHA-1 (`new HMACSHA1`) |
 | `src/Legacy/LegacyCrypto.cs` | 42 | ZCB-CS-0017 | TLS 1.0 and TLS 1.2 (`SecurityProtocolType.Tls | Tls12`) |

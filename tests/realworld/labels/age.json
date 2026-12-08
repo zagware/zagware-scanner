@@ -108,7 +108,19 @@
       "label": "tp-nonsecurity",
       "note": "grease stanza: random padding body sent to plugins to exercise parsers, not secret material"
     },
+    "plugin/encode.go|algorithm|ML-KEM-768": {
+      "label": "tp"
+    },
     "plugin/encode.go|algorithm|X25519": {
+      "label": "tp"
+    },
+    "pq.go|algorithm|ChaCha20-Poly1305": {
+      "label": "tp"
+    },
+    "pq.go|algorithm|HKDF-SHA-256": {
+      "label": "tp"
+    },
+    "pq.go|algorithm|X25519MLKEM768": {
       "label": "tp"
     },
     "primitives.go|algorithm|ChaCha20-Poly1305": {
@@ -129,7 +141,19 @@
     "scrypt.go|algorithm|scrypt": {
       "label": "tp"
     },
+    "tag/internal/tagtest/tagtest.go|algorithm|ChaCha20-Poly1305": {
+      "label": "tp"
+    },
     "tag/internal/tagtest/tagtest.go|algorithm|ECDH-P-256": {
+      "label": "tp"
+    },
+    "tag/internal/tagtest/tagtest.go|algorithm|HKDF-SHA-256": {
+      "label": "tp"
+    },
+    "tag/internal/tagtest/tagtest.go|algorithm|SecP256r1MLKEM768": {
+      "label": "tp"
+    },
+    "tag/tag.go|algorithm|ChaCha20-Poly1305": {
       "label": "tp"
     },
     "tag/tag.go|algorithm|ECDH-P-256": {
@@ -141,7 +165,19 @@
     "tag/tag.go|algorithm|SHA-256": {
       "label": "tp"
     },
+    "tag/tag.go|algorithm|SecP256r1MLKEM768": {
+      "label": "tp"
+    },
+    "tag/tag_test.go|algorithm|ChaCha20-Poly1305": {
+      "label": "tp"
+    },
     "tag/tag_test.go|algorithm|ECDH-P-256": {
+      "label": "tp"
+    },
+    "tag/tag_test.go|algorithm|HKDF-SHA-256": {
+      "label": "tp"
+    },
+    "tag/tag_test.go|algorithm|SecP256r1MLKEM768": {
       "label": "tp"
     },
     "testkit_test.go|algorithm|HKDF-SHA-256": {
@@ -169,23 +205,10 @@
     "agessh/agessh.go|algorithm|RSA",
     "tag/tag.go|algorithm|ECDH-P-256",
     "agessh/agessh_test.go|algorithm|RSA-1024",
-    "go.mod|library|golang.org/x/crypto"
+    "go.mod|library|golang.org/x/crypto",
+    "pq.go|algorithm|X25519MLKEM768",
+    "plugin/encode.go|algorithm|ML-KEM-768",
+    "tag/tag.go|algorithm|SecP256r1MLKEM768"
   ],
-  "known_misses": [
-    {
-      "where": "pq.go:36",
-      "what": "hybrid ML-KEM-768 + X25519 recipient (hpke.MLKEM768X25519())",
-      "why": "filippo.io/hpke is not a known library/rule set; age's post-quantum recipient type is not inventoried at all"
-    },
-    {
-      "where": "plugin/encode.go:102",
-      "what": "crypto/mlkem.EncapsulationKey768 (ML-KEM-768)",
-      "why": "no Go rule for crypto/mlkem types used in signatures (only calls are matched)"
-    },
-    {
-      "where": "tag/tag.go:98",
-      "what": "HPKE DHKEM(P-256) (hpke.DHKEM(ecdh.P256()))",
-      "why": "HPKE itself is not reported; only the ecdh.P256 curve call is"
-    }
-  ]
+  "known_misses": []
 }

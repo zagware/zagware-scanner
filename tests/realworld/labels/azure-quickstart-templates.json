@@ -30,7 +30,91 @@
   "demos/sports-analytics-architecture/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
+  "modules/microsoft.cdn/azure-frontdoor-cdn-profile/1.0/azuredeploy.json|protocol|TLS 1.0": {
+   "label": "tp"
+  },
+  "modules/microsoft.cdn/azure-frontdoor-cdn-profile/1.0/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
   "quickstarts/microsoft.apimanagement/api-management-create-with-external-redis-cache/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.apimanagement/api-management-logs-to-moesif-using-eventhub-webapp/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azure-ai-agent-service/basic-agent-identity/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azure-ai-agent-service/basic-agent-keys/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azure-ai-agent-service/network-secured-agent/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azure-ai-agent-service/standard-agent/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-adless-cluster-external-dns-public-preview/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-2-node-switched-custom-storageip-2411.3/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-2-node-switched-custom-storageip/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-2411.3/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-3Nodes-Switchless-DualLink-2411.3/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-3Nodes-Switchless-DualLink/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-3Nodes-Switchless-SingleLink-2411.3/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-3Nodes-Switchless-SingleLink/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-4Nodes-Switchless-DualLink-2411.3/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-4Nodes-Switchless-DualLink/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-adless-san/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-cvm-intent/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-for-usgov/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-rac-enabled/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-san-iscsi/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster-san/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-cluster/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/create-rack-aware-adless-cluster-external-dns/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/upgrade-cluster-2411.3/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/upgrade-cluster-for-usgov/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.azurestackhci/upgrade-cluster/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
   "quickstarts/microsoft.batch/batchaccount-with-storage/azuredeploy.json|protocol|TLS 1.2": {
@@ -51,7 +135,19 @@
   "quickstarts/microsoft.cdn/cdn-with-web-app/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
+  "quickstarts/microsoft.cdn/front-door-premium-storage-blobs-private-link/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
   "quickstarts/microsoft.cdn/front-door-standard-premium-app-service-public/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.cdn/front-door-standard-premium-custom-domain-azure-dns/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.cdn/front-door-standard-premium-custom-domain-customer-certificate/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.cdn/front-door-standard-premium-custom-domain/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
   "quickstarts/microsoft.datafactory/data-factory-v2-blob-to-blob-copy/azuredeploy.json|protocol|TLS 1.2": {
@@ -67,6 +163,9 @@
    "label": "tp"
   },
   "quickstarts/microsoft.dbforpostgresql/managed-postgresql-with-vnet/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.desktopvirtualization/azure-virtual-desktop-with-fslogix/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
   "quickstarts/microsoft.devices/iothub-auto-route-messages/azuredeploy.json|protocol|TLS 1.2": {
@@ -87,10 +186,49 @@
   "quickstarts/microsoft.hdinsight/hdinsight-kafka/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-basics/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-basics/main.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-cmk/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-cmk/main.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
   "quickstarts/microsoft.machinelearningservices/aifoundry-cmk/prereqs/prereq.azuredeploy.json|algorithm|RSA": {
    "label": "tp"
   },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-entraid-passthrough/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-entraid-passthrough/main.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-network-restricted/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/aifoundry-network-restricted/main.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/aistudio-cmk-service-side-encryption/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
   "quickstarts/microsoft.machinelearningservices/aistudio-cmk-service-side-encryption/prereqs/prereq.azuredeploy.json|algorithm|RSA": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/machine-learning-end-to-end-secure-v1-legacy-mode/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/machine-learning-end-to-end-secure/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/machine-learning-network-restricted/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.machinelearningservices/machine-learning-network-restricted/main.json|protocol|TLS 1.2": {
    "label": "tp"
   },
   "quickstarts/microsoft.machinelearningservices/machine-learning-private-ip/azuredeploy.json|protocol|TLS 1.2": {
@@ -114,6 +252,9 @@
   "quickstarts/microsoft.machinelearningservices/machine-learning-workspace/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
+  "quickstarts/microsoft.mission/enclave-storage-account/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
   "quickstarts/microsoft.network/application-gateway-sslpolicy-custom/azuredeploy.json|protocol|TLS 1.1": {
    "label": "tp"
   },
@@ -121,6 +262,12 @@
    "label": "tp"
   },
   "quickstarts/microsoft.network/application-gateway-url-path-based-routing/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.network/front-door-custom-domain-customer-certificate/azuredeploy.json|protocol|TLS 1.2": {
+   "label": "tp"
+  },
+  "quickstarts/microsoft.network/front-door-custom-domain/azuredeploy.json|protocol|TLS 1.2": {
    "label": "tp"
   },
   "quickstarts/microsoft.recoveryservices/recovery-services-vm-replication-and-disaster-recovery/azuredeploy.json|protocol|TLS 1.2": {
@@ -193,23 +340,18 @@
  "must_find": [
   "quickstarts/microsoft.network/application-gateway-sslpolicy-predefined/azuredeploy.json|protocol|TLS 1.1",
   "quickstarts/microsoft.datalakestore/yash-datalake/nested/azureFunction.json|protocol|TLS 1.0",
-  "quickstarts/microsoft.storage/storage-blob-encryption-with-cmk/azuredeploy.json|algorithm|RSA-4096"
+  "quickstarts/microsoft.storage/storage-blob-encryption-with-cmk/azuredeploy.json|algorithm|RSA-4096",
+  "modules/microsoft.cdn/azure-frontdoor-cdn-profile/1.0/azuredeploy.json|protocol|TLS 1.0",
+  "quickstarts/microsoft.azure-ai-agent-service/basic-agent-keys/azuredeploy.json|protocol|TLS 1.2",
+  "quickstarts/microsoft.azurestackhci/create-cluster/azuredeploy.json|protocol|TLS 1.2",
+  "quickstarts/microsoft.cdn/front-door-standard-premium-custom-domain/azuredeploy.json|protocol|TLS 1.2",
+  "quickstarts/microsoft.network/front-door-custom-domain/azuredeploy.json|protocol|TLS 1.2"
  ],
  "known_misses": [
   {
-   "where": "modules/microsoft.cdn/azure-frontdoor-cdn-profile/1.0/azuredeploy.json:1586",
-   "what": "Microsoft.EventHub/namespaces minimumTlsVersion \"1.0\" (TLS 1.0) inside a nested Microsoft.Resources/deployments template; same pattern for storage accounts in e.g. quickstarts/microsoft.azure-ai-agent-service/basic-agent-keys/azuredeploy.json:355",
-   "why": "resources inside properties.template of Microsoft.Resources/deployments are not visited"
-  },
-  {
-   "where": "quickstarts/microsoft.azurestackhci/create-cluster/azuredeploy.json:525",
-   "what": "Microsoft.Storage/storageAccounts minimumTlsVersion TLS1_2 in a languageVersion 2.0 template (19 azurestackhci templates, finops-hub)",
-   "why": "languageVersion 2.0 symbolic-name resources (\"resources\" is an object, not an array) are not visited"
-  },
-  {
-   "where": "quickstarts/microsoft.cdn/front-door-standard-premium-custom-domain/azuredeploy.json:101",
-   "what": "Microsoft.Cdn/profiles/customDomains tlsSettings.minimumTlsVersion TLS12; Microsoft.Network/frontdoors customHttpsConfiguration minimumTlsVersion (front-door-custom-domain/azuredeploy.json:149)",
-   "why": "Front Door / CDN custom-domain TLS settings are not in rules/iac.json for ARM (the Terraform azurerm_cdn_frontdoor_custom_domain one is)"
+   "where": "quickstarts/microsoft.costmanagement/finops-hub/azuredeploy.json",
+   "what": "Microsoft.Storage/storageAccounts minimumTlsVersion literal in a languageVersion 2.1-experimental template",
+   "why": "the file is 3.1 MB, over the 1 MiB per-file limit, so it is not read (too-large)"
   },
   {
    "where": "quickstarts/microsoft.web/web-app-loganalytics/main.bicep",

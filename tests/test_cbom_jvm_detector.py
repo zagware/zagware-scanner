@@ -89,9 +89,11 @@ POSITIVE: list[tuple[str, str, set[Key]]] = [
                      'Signature.getInstance("RSASSA-PSS");\nSignature.getInstance("ML-DSA-65");\n'
                      'Signature.getInstance("NONEwithDSA");'),
      {("ZCB-JV-0005", "ECDSA", "", ""), ("ZCB-JV-0006", "SHA-2", "256", ""), ("ZCB-JV-0005", "EdDSA", "Ed25519", ""),
-      ("ZCB-JV-0005", "RSA", "", ""), ("ZCB-JV-0005", "ML-DSA", "65", ""), ("ZCB-JV-0005", "DSA", "", "")}),
-    ("A.java", _java('Signature.getInstance("MD5withRSA");\nSignature.getInstance("SHA256withRSA/PSS");'),
-     {("ZCB-JV-0005", "RSA", "", ""), ("ZCB-JV-0006", "MD5", "", ""), ("ZCB-JV-0006", "SHA-2", "256", "")}),
+      ("ZCB-JV-0005", "RSA", "", "pss"), ("ZCB-JV-0005", "ML-DSA", "65", ""), ("ZCB-JV-0005", "DSA", "", "")}),
+    ("A.java", _java('Signature.getInstance("MD5withRSA");\nSignature.getInstance("SHA256withRSA/PSS");\n'
+                     'Signature.getInstance("SHA384withRSAandMGF1");'),
+     {("ZCB-JV-0005", "RSA", "", "pkcs1v15"), ("ZCB-JV-0005", "RSA", "", "pss"), ("ZCB-JV-0006", "MD5", "", ""),
+      ("ZCB-JV-0006", "SHA-2", "256", ""), ("ZCB-JV-0006", "SHA-2", "384", "")}),
     ("A.java", _java('KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");\nkpg.initialize(1024);\n'
                      'KeyPairGenerator ec = KeyPairGenerator.getInstance("EC");\nec.initialize(256);\n'
                      'KeyPairGenerator.getInstance("Ed25519");'),
@@ -146,6 +148,19 @@ POSITIVE: list[tuple[str, str, set[Key]]] = [
      {("ZCB-JV-0024", "MD5", "", "")}),
     ("java.security", DISABLED_ALL.replace(" RC4,", "") + "jdk.tls.legacyAlgorithms=NULL, anon, RC4_40, RC4, DES40_CBC\n",
      {("ZCB-JV-0023", "RC4", "", ""), ("ZCB-JV-0025", "RC4", "40", "")}),
+    # java-jwt: return new RSAAlgorithm("RS256", "SHA256withRSA", keyProvider); jjwt: super(id, TRANSFORMATION, n)
+    ("A.java", 'class A extends B {\n  private static final String T = "AES/GCM/NoPadding";\n'
+               '  static final int BITS = 512;\n'
+               '  A(int n) { super("A" + n + "GCM", T, n); }\n'
+               '  A() { this("HS512", "HmacSHA" + BITS); }\n'
+               '  static B rs() { return new RSAAlgorithm("RS256", "SHA256withRSA", null); }\n'
+               '  static B ps() { return new RSAAlgorithm("PS256", "RSASSA-PSS", null); }\n'
+               '  static B kw() { return new Wrap("AESWrap"); }\n}\n',
+     {("ZCB-JV-0026", "AES", "", "gcm"), ("ZCB-JV-0026", "HMAC", "SHA-512", ""),
+      ("ZCB-JV-0026", "RSA", "", "pkcs1v15"), ("ZCB-JV-0026", "SHA-2", "256", ""), ("ZCB-JV-0026", "RSA", "", "pss"),
+      ("ZCB-JV-0026", "AES", "", "kw")}),
+    ("A.kt", 'class A : B("SHA384withECDSA")\nval x = Alg("ES256", "RSA/ECB/OAEPWithSHA-256AndMGF1Padding")\n',
+     {("ZCB-JV-0026", "ECDSA", "", ""), ("ZCB-JV-0026", "SHA-2", "384", ""), ("ZCB-JV-0026", "RSA", "", "")}),
 ]
 
 
@@ -202,8 +217,13 @@ def _bad_rules(tmp_path, monkeypatch, mutate) -> None:
     lambda d: d["rules"][0].update(pbe_rule="ZCB-JV-0003"),
     lambda d: d["tables"]["hash"]["strings"].update(sha="nope"),
     lambda d: d["rules"][2]["arg"].update(tables=["no_such_table"]),
+    lambda d: d["rules"][-1].update(bare={"key": ["nope"]}),
+    lambda d: d["rules"][2].update(bare={"key": ["rsa"]}),
+    lambda d: d["rules"][3].update(context=True),
+    lambda d: d["rules"][2].update(context="yes"),
 ], ids=["duplicate-id", "unknown-family", "unknown-primitive", "bad-asset-type", "unknown-kind",
-        "pbe-rule-wrong-kind", "alias-to-missing-entry", "unknown-table"])
+        "pbe-rule-wrong-kind", "alias-to-missing-entry", "unknown-table", "bare-not-an-entry",
+        "bare-on-other-kind", "context-on-a-mac-rule", "context-not-a-bool"])
 def test_invalid_rules_fail_to_load(tmp_path, monkeypatch, mutate):
     _bad_rules(tmp_path, monkeypatch, mutate)
 
@@ -267,6 +287,16 @@ NEGATIVE = {
                                  'T = load();\nCipher.getInstance(T); } }',
     "other system property": _java('System.setProperty("jdk.tls.namedGroups", "TLSv1");\n'
                                    'System.getProperty("https.protocols", "TLSv1");'),
+    # constructor arguments: only whole JCA names whose every part is known
+    "constructor arguments that are not whole JCA names": _java(
+        'new RSAAlgorithm("RS256", "RSA", "AES", "EC", key);\nnew Foo("SHA256withFOO", "FOOwithRSA", "HmacFoo");\n'
+        'new Foo("AES/GCM", "AES/FOO/NoPadding", "Camellia/CBC/NoPadding", "a/b/c");\n'
+        'new Foo("HmacSHA" + bits, "SHA" + bits + "withRSA", "PBKDF2WithHmacSHA256");\n'
+        'new Foo(log("SHA256withRSA"));\nfoo("SHA256withRSA");\nx.bar("HmacSHA256");'),
+    "message text is not a name": _java(
+        'throw new IllegalStateException("Algorithm: SHA256withECDSA");'),
+    "concatenation must start with a string": JCA + 'class A { static final int N = 256;\n'
+                                                    'void f() throws Exception { Mac.getInstance(N + "HmacSHA"); } }',
 }
 
 
@@ -308,6 +338,16 @@ RESOLUTION = {
     "bouncycastle fully qualified": (
         'class A { Object d = new org.bouncycastle.crypto.digests.SHA1Digest(); }', "A.java",
         {("ZCB-JV-0019", "SHA-1", "", "")}),
+    "constant concatenation": (
+        JCA + 'class A {\n  private static final int BITS = 384;\n  static final String P = "Hmac";\n'
+              '  static final String MAC = P + "SHA" + BITS;\n  static final String ALIAS = MAC;\n'
+              '  void f() throws Exception {\n    Mac.getInstance(ALIAS);\n'
+              '    Signature.getInstance("SHA" + 512 + "withECDSA");\n    Mac.getInstance("HmacSHA" + BITS);\n  } }',
+        "A.java", {("ZCB-JV-0004", "HMAC", "SHA-384", ""), ("ZCB-JV-0005", "ECDSA", "", ""),
+                   ("ZCB-JV-0006", "SHA-2", "512", "")}),
+    "kotlin constant concatenation": (KT + 'const val BITS = 256\nconst val ALG = "SHA-" + BITS\n'
+                                      'fun f() {\n  MessageDigest.getInstance(ALG)\n}\n', "A.kt",
+                                      {("ZCB-JV-0003", "SHA-2", "256", "")}),
 }
 
 
@@ -443,7 +483,7 @@ def test_fixture_jvm_app_full_set():
         (java, 24, "ZCB-JV-0001", "algorithm", "ae", "AES", "", "gcm", "Cipher.getInstance"),
         (java, 29, "ZCB-JV-0007", "algorithm", "pke", "RSA", "1024", "", "KeyPairGenerator.getInstance"),
         (java, 35, "ZCB-JV-0003", "algorithm", "hash", "MD5", "", "", "MessageDigest.getInstance"),
-        (java, 36, "ZCB-JV-0005", "algorithm", "signature", "RSA", "", "", "Signature.getInstance"),
+        (java, 36, "ZCB-JV-0005", "algorithm", "signature", "RSA", "", "pkcs1v15", "Signature.getInstance"),
         (java, 36, "ZCB-JV-0006", "algorithm", "hash", "SHA-1", "", "", "Signature.getInstance"),
         (java, 37, "ZCB-JV-0004", "algorithm", "mac", "HMAC", "SHA-256", "", "Mac.getInstance"),
         (java, 40, "ZCB-JV-0016", "algorithm", "drbg", "CSPRNG", "", "", "new SecureRandom"),
@@ -532,3 +572,37 @@ def test_output_is_deterministic_and_sorted(tmp_path):
 def test_rules_version_tracks_rules_file():
     import hashlib
     assert det.RULES_VERSION == hashlib.sha256(RULES_FILE.read_bytes()).hexdigest()[:12]
+
+
+# Non-security hashing (docs/cbom/classification.md): an MD5 / SHA-1 digest
+# whose value only reaches cache / ETag / checksum / dedupe sinks.
+MD = "import java.security.MessageDigest;\n"
+NON_SECURITY = {
+    "return from an etag method": (
+        MD + "class A { String etag(byte[] b) throws Exception {\n"
+             "  return hex(MessageDigest.getInstance(\"MD5\").digest(b)); } }\n", "java", True),
+    "local name into a cache": (
+        MD + "class A { void f(Map<String, V> cache) throws Exception {\n"
+             "  String cacheKey = toHex(MessageDigest.getInstance(\"SHA-1\").digest(b));\n"
+             "  cache.put(cacheKey, v); } }\n", "java", True),
+    "Kotlin expression-bodied checksum": (
+        MD + "fun checksum(b: ByteArray): String = MessageDigest.getInstance(\"MD5\").digest(b).toHex()\n",
+        "kotlin", True),
+    "compared digest": (
+        MD + "class A { boolean f() throws Exception {\n"
+             "  byte[] d = MessageDigest.getInstance(\"MD5\").digest(b); return Arrays.equals(d, x); } }\n",
+        "java", False),
+    "credential veto": (
+        MD + "class A { String cacheKey(String password) throws Exception {\n"
+             "  return hex(MessageDigest.getInstance(\"MD5\").digest(password.getBytes())); } }\n", "java", False),
+}
+
+
+@pytest.mark.parametrize("source,lang,expected", NON_SECURITY.values(), ids=NON_SECURITY.keys())
+def test_non_security_context(source, lang, expected):
+    found = det.detect_source(source, "A.kt" if lang == "kotlin" else "A.java", lang)
+    assert len(found) == 1
+    assert (found[0].get("context") == "non-security") is expected
+    finding = scanner._cbom_from_detection(found[0])
+    scanner._apply_cbom_policy([finding], {})
+    assert finding["severity"] == ("INFO" if expected else "HIGH")

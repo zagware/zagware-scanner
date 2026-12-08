@@ -107,7 +107,13 @@ import importlib
 # bumps Syft, Grype, betterleaks and osv-scanner (a known-exploited brotli
 # advisory); betterleaks 1.10 no longer reads a scanned repo's own
 # .gitleaks.toml, so new secrets findings can appear once. See CHANGELOG.md.
-__version__ = "3.9.1"
+#
+# 3.10.0 improves CBOM accuracy on real code: the non-security hashing
+# heuristic now covers PHP, JavaScript/TypeScript, Java/Kotlin and C#; RSA
+# signatures carry their padding (RSA-PKCS1V15 / RSA-PSS, so those assets get
+# new ids once); same-file algorithm tables and constants are followed; C
+# reports EC keys used for key agreement as ECDH. Still opt-in.
+__version__ = "3.10.0"
 
 # Boolean-shaped env vars previously used five different, mutually incompatible
 # parsing conventions (.lower()=="true", .lower()!="false", bare truthiness, and

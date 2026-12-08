@@ -93,7 +93,7 @@ POSITIVE: list[tuple[str, set[Key]]] = [
     (_cs("IncrementalHash.CreateHMAC(HashAlgorithmName.SHA1, key);\n"
          "CryptographicOperations.HmacData(HashAlgorithmName.SHA384, key, data);"),
      {("ZCB-CS-0010", "HMAC", "SHA-1", ""), ("ZCB-CS-0010", "HMAC", "SHA-384", "")}),
-    (_cs("rsa.SignData(data, HashAlgorithmName.MD5, RSASignaturePadding.Pkcs1);\n"
+    (_cs("rsa.SignData(data, HashAlgorithmName.MD5, padding);\n"
          "var h = new HashAlgorithmName(\"SHA1\");\nvar o = HashAlgorithmName.FromOid(\"2.16.840.1.101.3.4.2.1\");"),
      {("ZCB-CS-0011", "MD5", "", ""), ("ZCB-CS-0011", "SHA-1", "", ""), ("ZCB-CS-0011", "SHA-2", "256", "")}),
     (_cs("var c = ECCurve.NamedCurves.nistP521;\nvar v = ECCurve.CreateFromValue(\"1.2.840.10045.3.1.7\");"),
@@ -155,6 +155,16 @@ POSITIVE: list[tuple[str, set[Key]]] = [
          "SCrypt.Generate(p, s, 16384, 8, 1, 32);", BC),
      {("ZCB-CS-0030", "HMAC", "SHA-1", ""), ("ZCB-CS-0030", "PBKDF2", "SHA-1", ""), ("ZCB-CS-0030", "HKDF", "", ""),
       ("ZCB-CS-0030", "scrypt", "", "")}),
+    (_cs("rsa.SignData(data, name, RSASignaturePadding.Pss);\n"
+         "rsa.VerifyHash(data, key, name, RSASignaturePadding.Pkcs1);"),
+     {("ZCB-CS-0031", "RSA", "", "pss"), ("ZCB-CS-0031", "RSA", "", "pkcs1v15")}),
+    (SSC + "using System.Security.Cryptography.X509Certificates;\nnamespace App;\nclass A {\n  ECDsa _ec;\n"
+           "  byte[] F(byte[] d, RSA rsa, X509Certificate2 c, object o, RSASignaturePadding pad, HashAlgorithmName h) {\n"
+           "    _ec.SignData(d, h);\n    rsa.VerifyData(d, d, h, pad);\n    c.GetDSAPrivateKey().SignData(d, h);\n"
+           "    ((ECDsaCng)o).VerifyHash(d, d);\n    ((RSACryptoServiceProvider)o).SignData(d, h);\n"
+           "    return null;\n  }\n}\n",
+     {("ZCB-CS-0032", "ECDSA", "", ""), ("ZCB-CS-0032", "RSA", "", ""), ("ZCB-CS-0032", "DSA", "", ""),
+      ("ZCB-CS-0032", "RSA", "", "pkcs1v15")}),
 ]
 
 
@@ -224,9 +234,13 @@ def _rule(doc: dict, rid: str) -> dict:
     lambda d: _rule(d, "ZCB-CS-0001")["tables"].update(classes=["no_such_table"]),
     lambda d: _rule(d, "ZCB-CS-0002")["tables"].update(classes=["hash"]),
     lambda d: _rule(d, "ZCB-CS-0025").update(digest_rule="ZCB-CS-0001"),
+    lambda d: _rule(d, "ZCB-CS-0032").update(padding_rule="ZCB-CS-0001"),
+    lambda d: _rule(d, "ZCB-CS-0032")["getters"].update(GetAesKey="Aes"),
+    lambda d: _rule(d, "ZCB-CS-0031").update(operations=["SignData"]),
 ], ids=["duplicate-id", "unknown-family", "unknown-primitive", "bad-asset-type", "unknown-kind", "malformed-id",
         "alias-to-missing-entry", "unnormalised-key", "values-not-a-member-rule", "default-not-in-table",
-        "unknown-use", "unknown-table", "class-listed-twice", "digest-rule-wrong-kind"])
+        "unknown-use", "unknown-table", "class-listed-twice", "digest-rule-wrong-kind", "padding-rule-wrong-kind",
+        "getter-to-unknown-key", "operations-outside-keyop"])
 def test_invalid_rules_fail_to_load(tmp_path, monkeypatch, mutate):
     _bad_rules(tmp_path, monkeypatch, mutate)
 
@@ -297,6 +311,15 @@ NEGATIVE = {
                                             "CipherUtilities.GetCipher(\"DES\");", "using Org.BouncyCastle;\n"),
     "reassigned constant": SSC + "class A { const string X = \"x\"; string T = \"MD5\"; void F() {\n"
                                  "T = Load();\nCryptoConfig.CreateFromName(T); } }\n",
+    "sign calls on an unknown receiver": _cs("key.SignData(data, h);\nthis.a.b.SignData(data, h);\n"
+                                             "GetKey().VerifyData(data, data, h);\n((Foo)o).SignHash(data, h);"),
+    "inherited key under several generic key types": SSC + "class D : Base<RSA, ECDsa> {\n"
+                                                           "  byte[] F(byte[] d) => _key.SignData(d, h);\n}\n",
+    "key type in a generic constraint": SSC + "class E<T> where T : IKey<ECDsa> {\n"
+                                              "  byte[] F(byte[] d) => _key.SignData(d, h);\n}\n",
+    "inherited name declared in the file": SSC + "class C : Base<ECDsa> {\n  Foo _key;\n"
+                                                 "  byte[] F(byte[] d) => _key.SignData(d, h);\n}\n",
+    "x509 getters need their import": _cs("c.GetECDsaPrivateKey().SignData(data, h);"),
 }
 
 
@@ -447,6 +470,77 @@ def test_consumed_values_are_not_reported_twice(tmp_path):
                      ("ZCB-CS-0015", "ML-KEM", "768", ""), ("ZCB-CS-0030", "HMAC", "SHA-256", "")}
 
 
+def test_sign_calls_on_keys_known_in_the_file(tmp_path):
+    source = SSC + ("class A<T> : CertificateAlgorithm<ECDsa> where T : class {\n"
+                    "  byte[] F(byte[] d) => _privateKey.SignData(d, HashAlgorithmName.SHA256);\n"   # line 6
+                    "  bool V(byte[] d, byte[] s) => this._publicKey?.VerifyData(d, s, Name) ?? false;\n"  # line 7
+                    "}\n"
+                    "class B {\n  byte[] F(byte[] d, object o, HashAlgorithmName h) {\n"
+                    "    var pad = RSASignaturePadding.Pss;\n"                                  # line 11
+                    "    ((RSA)o).SignData(d, h, pad);\n"
+                    "    var k = ECDsa.Create(ECCurve.NamedCurves.nistP256);\n"                 # line 13
+                    "    k.SignData(d, h);\n"
+                    "    return null;\n  }\n}\n")
+    _write(tmp_path, "A.cs", source)
+    found = det.scan(str(tmp_path), _never)
+    assert [(d["line"], d["rule_id"], d["family"], d["parameter"], d["mode"], d["evidence"]) for d in found] == [
+        (6, "ZCB-CS-0011", "SHA-2", "256", "", "HashAlgorithmName.SHA256"),
+        (6, "ZCB-CS-0032", "ECDSA", "", "", "ECDsa.SignData"),
+        (7, "ZCB-CS-0032", "ECDSA", "", "", "ECDsa.VerifyData"),
+        (11, "ZCB-CS-0031", "RSA", "", "pss", "RSASignaturePadding.Pss"),
+        (13, "ZCB-CS-0006", "ECDSA", "P-256", "", "ECDsa.Create")]
+
+
+def test_rsa_padding_is_a_separate_asset(tmp_path):
+    found = _classified(tmp_path, _cs("RSA.Create(2048);\n"
+                                      "rsa.SignData(data, h, RSASignaturePadding.Pss);\n"
+                                      "rsa.VerifyData(data, key, h, RSASignaturePadding.Pkcs1);"))
+    assert {k: f["asset_name"] for k, f in found.items()} == {
+        ("RSA", "2048", ""): "RSA-2048", ("RSA", "", "pss"): "RSA-PSS", ("RSA", "", "pkcs1v15"): "RSA-PKCS1V15"}
+    pss, pkcs1 = found[("RSA", "", "pss")], found[("RSA", "", "pkcs1v15")]
+    assert pss["similarity_id"] != pkcs1["similarity_id"]
+    assert (pss["classical_status"], pss["quantum_status"]) == scanner._classify("RSA", "")
+
+
+NON_SECURITY = {
+    "cache key": ("var k = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(s)));\n_cache.Set(k, s);", True),
+    "etag property": ("using var md5 = MD5.Create();\n"
+                      "response.ETag = Convert.ToBase64String(md5.ComputeHash(data));", True),
+    "checksum field": ("var c = new MD5CryptoServiceProvider();\nthis.Checksum = c.ComputeHash(data);", True),
+    "incremental hash": ("using var h = IncrementalHash.CreateHash(HashAlgorithmName.MD5);\nh.AppendData(data);\n"
+                         "var etag = h.GetHashAndReset();", True),
+    "returned from an expression-bodied cache key": (
+        "}\n  string GetCacheKey(string s) => Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(s)));\n"
+        "  void G() {", True),
+    "credential veto": ("var k = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(pwd)));\n"
+                        "_cache.Set(k, s);", False),
+    "comparison": ("var ok = MD5.HashData(data).SequenceEqual(key);", False),
+    "stored without a sink": ("var id = new Guid(MD5.HashData(data));\nStore(id);", False),
+}
+
+
+@pytest.mark.parametrize("body,marked", NON_SECURITY.values(), ids=NON_SECURITY.keys())
+def test_non_security_hashing_context(tmp_path, body, marked):
+    source = SSC + "using System.Text;\nnamespace App;\nclass A {\n" \
+                   "  void F(byte[] data, byte[] key, string pwd, string s) {\n" + body + "\n  }\n}\n"
+    _write(tmp_path, "A.cs", source)
+    found = det.scan(str(tmp_path), _never)
+    assert [d["family"] for d in found if d["primitive"] == "hash"] in (["MD5"], ["SHA-1"])
+    assert [d.get("context") for d in found if d["primitive"] == "hash"] == (["non-security"] if marked else [None])
+    finding = scanner._cbom_from_detection(next(d for d in found if d["primitive"] == "hash"))
+    scanner._apply_cbom_policy([finding], {})
+    assert finding["severity"] == ("INFO" if marked else "HIGH")
+
+
+def test_non_security_context_is_only_for_digests(tmp_path):
+    _write(tmp_path, "A.cs", _cs("var h = new HMACMD5(key);\nthis.Checksum = h.ComputeHash(data);\n"
+                                 "var e = SHA256.HashData(data);\nthis.ETag = e;"))
+    found = det.scan(str(tmp_path), _never)
+    assert [(d["family"], d["parameter"], d.get("context")) for d in found] == [
+        ("HMAC", "MD5", None), ("SHA-2", "256", None)]
+
+
+
 def test_output_carries_no_source_text(tmp_path):
     _write(tmp_path, "A.cs", _cs(
         "CryptoConfig.CreateFromName(\"TOPSECRET\");\nvar k = \"TOPSECRETKEYBYTES\";\n"
@@ -489,6 +583,7 @@ def test_fixture_csharp_app_full_set():
         (legacy, 20, "ZCB-CS-0003", "algorithm", "block-cipher", "AES", "128", "ecb", "Aes.Create"),
         (legacy, 27, "ZCB-CS-0005", "algorithm", "pke", "RSA", "1024", "", "RSA.Create"),
         (legacy, 30, "ZCB-CS-0011", "algorithm", "hash", "SHA-1", "", "", "HashAlgorithmName.SHA1"),
+        (legacy, 30, "ZCB-CS-0031", "algorithm", "signature", "RSA", "", "pkcs1v15", "RSASignaturePadding.Pkcs1"),
         (legacy, 34, "ZCB-CS-0007", "algorithm", "kdf", "PBKDF2", "SHA-1", "", "new Rfc2898DeriveBytes"),
         (legacy, 38, "ZCB-CS-0002", "algorithm", "mac", "HMAC", "SHA-1", "", "new HMACSHA1"),
         (legacy, 42, "ZCB-CS-0017", "protocol", "other", "TLS", "1.0", "", "SecurityProtocolType.Tls"),

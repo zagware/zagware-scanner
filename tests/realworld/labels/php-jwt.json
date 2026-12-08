@@ -13,14 +13,57 @@
   "src/JWT.php|algorithm|Ed25519": {
    "label": "tp"
   },
-  "src/JWT.php|algorithm|HMAC": {
-   "label": "tp"
+  "src/JWT.php|algorithm|HMAC-SHA-256": {
+   "label": "tp",
+   "note": "hash_hmac($algorithm) at :276/:376, $algorithm read from the $supported_algs row of the 'hash_hmac' switch arm (HS256)"
   },
-  "tests/Unit/CachedKeySetTest.php|algorithm|RSA": {
-   "label": "tp"
+  "src/JWT.php|algorithm|HMAC-SHA-384": {
+   "label": "tp",
+   "note": "HS384 row of $supported_algs, hash_hmac arm"
   },
-  "tests/Unit/JWKTest.php|algorithm|RSA": {
-   "label": "tp"
+  "src/JWT.php|algorithm|HMAC-SHA-512": {
+   "label": "tp",
+   "note": "HS512 row of $supported_algs, hash_hmac arm"
+  },
+  "src/JWT.php|algorithm|SHA-256": {
+   "label": "tp",
+   "note": "openssl_sign/openssl_verify digest (:290/:349) for RS256, ES256, ES256K and PS256 rows, 'openssl' arm"
+  },
+  "src/JWT.php|algorithm|SHA-384": {
+   "label": "tp",
+   "note": "openssl_sign/openssl_verify digest for RS384 and ES384"
+  },
+  "src/JWT.php|algorithm|SHA-512": {
+   "label": "tp",
+   "note": "openssl_sign/openssl_verify digest for RS512"
+  },
+  "src/JWT.php|algorithm|ECDSA-P-256": {
+   "label": "tp",
+   "note": "ZCB-PHP-0058: ES256 row of $supported_algs reaching openssl_sign/openssl_verify in the 'openssl' arm (:290/:349)"
+  },
+  "src/JWT.php|algorithm|ECDSA-P-384": {
+   "label": "tp",
+   "note": "ZCB-PHP-0058: ES384 row"
+  },
+  "src/JWT.php|algorithm|ECDSA-secp256k1": {
+   "label": "tp",
+   "note": "ZCB-PHP-0058: ES256K row"
+  },
+  "src/JWT.php|algorithm|RSA-PKCS1V15": {
+   "label": "tp",
+   "note": "ZCB-PHP-0058: RS256/RS384/RS512 rows"
+  },
+  "src/JWT.php|algorithm|RSA-PSS": {
+   "label": "tp",
+   "note": "phpseclib RSA::SIGNATURE_PSS in signPS256/verifyPS256 (:793, :831), and the PS256 table row"
+  },
+  "tests/Unit/CachedKeySetTest.php|algorithm|RSA-PKCS1V15": {
+   "label": "tp",
+   "note": "JWT::encode(..., 'RS256') at :307"
+  },
+  "tests/Unit/JWKTest.php|algorithm|RSA-PKCS1V15": {
+   "label": "tp",
+   "note": "JWT::encode(..., 'RS256') at :179/:223"
   },
   "tests/Unit/JWKTest.php|related-crypto-material|RSA-2048": {
    "label": "tp",
@@ -44,8 +87,13 @@
   "tests/Unit/JWTTest.php|algorithm|JWT-none": {
    "label": "tp"
   },
-  "tests/Unit/JWTTest.php|algorithm|RSA": {
-   "label": "tp"
+  "tests/Unit/JWTTest.php|algorithm|RSA-PKCS1V15": {
+   "label": "tp",
+   "note": "RS256 in JWT::encode / new Key (:408, :461, :464)"
+  },
+  "tests/Unit/JWTTest.php|algorithm|RSA-PSS": {
+   "label": "tp",
+   "note": "JWT::encode(..., 'PS256') at :482"
   },
   "tests/Unit/JWTTest.php|algorithm|RSA-1024": {
    "label": "tp"
@@ -59,8 +107,9 @@
   "tests/Unit/ReadmeTest.php|algorithm|ECDSA-P-256": {
    "label": "tp"
   },
-  "tests/Unit/ReadmeTest.php|algorithm|RSA": {
-   "label": "tp"
+  "tests/Unit/ReadmeTest.php|algorithm|RSA-PKCS1V15": {
+   "label": "tp",
+   "note": "JWT::encode(..., 'RS256') at :124"
   },
   "tests/Unit/data/ecdsa-private.pem|related-crypto-material|ECDSA": {
    "label": "tp",
@@ -116,21 +165,14 @@
   }
  },
  "must_find": [
-  "src/JWT.php|algorithm|HMAC",
+  "src/JWT.php|algorithm|HMAC-SHA-256",
+  "src/JWT.php|algorithm|SHA-256",
+  "src/JWT.php|algorithm|RSA-PKCS1V15",
+  "src/JWT.php|algorithm|RSA-PSS",
+  "src/JWT.php|algorithm|ECDSA-P-256",
   "src/JWT.php|algorithm|Ed25519",
   "tests/Unit/JWTTest.php|algorithm|RSA-1024",
   "tests/Unit/data/ecdsa192-private.pem|related-crypto-material|ECDSA-P-192"
  ],
- "known_misses": [
-  {
-   "where": "src/JWT.php:290",
-   "what": "openssl_sign / openssl_verify (JWT.php:349) for RS256/384/512, ES256/ES256K/ES384 with the digest from the $supported_algs table",
-   "why": "the algorithm argument is a variable taken from a static table; ZCB-PHP-0012/0013 need a literal"
-  },
-  {
-   "where": "src/JWT.php:278",
-   "what": "PS256 (RSASSA-PSS) signing",
-   "why": "no rule for the PSS branch (OpenSSL padding constant / phpseclib call)"
-  }
- ]
+ "known_misses": []
 }

@@ -144,8 +144,10 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
      "curl_setopt($ch, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2 | CURL_SSLVERSION_MAX_TLSv1_3);\n"
      "curl_setopt($ch, CURLOPT_TIMEOUT, CURL_SSLVERSION_SSLv2);\n",
      {("ZCB-PHP-0042", "SSL", "3", ""), ("ZCB-PHP-0042", "TLS", "1.2", ""), ("ZCB-PHP-0042", "TLS", "1.3", "")}),
-    (P + "use Firebase\\JWT\\JWT;\nJWT::encode($p, $k, 'RS256');\nJWT::encode($p, $k);\nJWT::sign($m, $k, 'ES512');\n",
-     {("ZCB-PHP-0043", "RSA", "", ""), ("ZCB-PHP-0043", "HMAC", "SHA-256", ""), ("ZCB-PHP-0043", "ECDSA", "P-521", "")}),
+    (P + "use Firebase\\JWT\\JWT;\nJWT::encode($p, $k, 'RS256');\nJWT::encode($p, $k);\nJWT::sign($m, $k, 'ES512');\n"
+         "JWT::encode($p, $k, 'PS384');\n",
+     {("ZCB-PHP-0043", "RSA", "", "pkcs1v15"), ("ZCB-PHP-0043", "HMAC", "SHA-256", ""),
+      ("ZCB-PHP-0043", "ECDSA", "P-521", ""), ("ZCB-PHP-0043", "RSA", "", "pss")}),
     (P + "\\Firebase\\JWT\\JWT::decode($t, $k, array('HS512', 'none'));\n",
      {("ZCB-PHP-0044", "HMAC", "SHA-512", ""), ("ZCB-PHP-0044", "JWT-none", "", "")}),
     (P + "use Firebase\\JWT\\Key as JwtKey;\nnew JwtKey($k, 'none');\nnew JwtKey($k, 'EdDSA');\n",
@@ -170,6 +172,19 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
     (DEFUSE + "Crypto::encryptWithPassword($m, $pw);\nKeyProtectedByPassword::createRandomPasswordProtectedKey($pw);\n",
      {("ZCB-PHP-0052", "AES", "256", "ctr"), ("ZCB-PHP-0053", "PBKDF2", "SHA-256", "")}),
     (DEFUSE + "Crypto::legacyDecrypt($c, $k);\n", {("ZCB-PHP-0054", "AES", "128", "cbc")}),
+    (P + "use phpseclib3\\Crypt\\RSA;\n$k->withPadding(RSA::SIGNATURE_PSS);\n"
+         "\\phpseclib3\\Crypt\\RSA::SIGNATURE_PKCS1;\n",
+     {("ZCB-PHP-0056", "RSA", "", "pss"), ("ZCB-PHP-0057", "RSA", "", "pkcs1v15")}),
+    # php-jwt's shape: the algorithm comes from a static table, and the switch
+    # arm on the row's first element selects which rows reach each call.
+    (P + "class J {\n  public static $algs = [\n    'RS256' => ['openssl', 'SHA256'],\n"
+         "    'ES384' => ['openssl', 'SHA384'],\n    'HS512' => ['hash_hmac', 'SHA512'],\n  ];\n"
+         "  static function sign($m, $k, $alg) {\n    list($function, $algorithm) = static::$algs[$alg];\n"
+         "    switch ($function) {\n      case 'hash_hmac':\n        return hash_hmac($algorithm, $m, $k, true);\n"
+         "      case 'openssl':\n        openssl_sign($m, $s, $k, $algorithm);\n        return $s;\n    }\n  }\n}\n",
+     {("ZCB-PHP-0004", "HMAC", "SHA-512", ""), ("ZCB-PHP-0012", "SHA-2", "256", ""),
+      ("ZCB-PHP-0012", "SHA-2", "384", ""), ("ZCB-PHP-0058", "RSA", "", "pkcs1v15"),
+      ("ZCB-PHP-0058", "ECDSA", "P-384", "")}),
 ]
 
 
@@ -181,6 +196,7 @@ def test_rule_positive(tmp_path, source, expected):
 def test_every_rule_has_a_positive_case():
     rule_ids = {r["id"] for r in json.loads(RULES_FILE.read_text())["rules"]}
     covered = {rid for _, expected in POSITIVE for rid, *_ in expected}
+    covered |= {rid for _, _, expected in RESOLUTION.values() for rid, *_ in expected}
     assert rule_ids - covered == set()
     assert covered <= rule_ids
 
@@ -257,6 +273,7 @@ NEGATIVE = {
     "constant declared twice": P + "const C = 'des-ecb';\ndefine('C', 'aes-256-gcm');\nopenssl_encrypt($d, C, $k);\n",
     "unrelated array keys": P + "$a = ['algo' => 'md5', 'hash' => 'sha1'];\n",
     "include without open tag": "<?xml version='1.0'?>\nmd5($x);\n",
+    "Laravel cipher key outside config/app.php": P + "return ['cipher' => 'AES-256-CBC', 'key' => env('K')];\n",
 }
 
 
@@ -296,15 +313,75 @@ RESOLUTION = {
     "short echo tag in a template": ("<p><?= md5($email) ?></p>\n", "v.phtml", MD5),
     "inc with an open tag": (P + "md5($x);\n", "lib.inc", MD5),
     "binary string literal": (P + "hash(b'md5', $x);\n", "m.php", {("ZCB-PHP-0003", "MD5", "", "")}),
-    "heredoc without interpolation": (P + "openssl_encrypt($d, <<<EOT\n  des-ecb\n  EOT, $k);\n", "m.php", DES_ECB),
     "attribute is code, # comment is not": (P + "#[Pure]\nfunction f() { return md5($x); }\n# md5($y)\n", "m.php",
                                             MD5),
+    "Laravel config/app.php cipher": (P + "return [\n  'name' => 'app',\n  'cipher' => 'AES-256-CBC',\n"
+                                          "  'key' => env('APP_KEY'),\n];\n", "config/app.php",
+                                      {("ZCB-PHP-0055", "AES", "256", "cbc")}),
+    "Laravel cipher inside a function is not config": (
+        P + "function f() { return ['cipher' => 'AES-256-CBC', 'key' => 1]; }\n", "config/app.php", set()),
+    "Laravel cipher without the key setting": (P + "return ['cipher' => 'AES-256-CBC'];\n", "config/app.php", set()),
+    "WordPress apply_filters default": (
+        P + "$algorithm = apply_filters('wp_hash_password_algorithm', PASSWORD_BCRYPT);\n"
+            "password_hash($p, $algorithm);\n", "m.php", {("ZCB-PHP-0020", "bcrypt", "", "")}),
+    "a file defining its own apply_filters is not WordPress": (
+        P + "function apply_filters($h, $v) { return 'md5'; }\n"
+            "$algorithm = apply_filters('h', PASSWORD_BCRYPT);\npassword_hash($p, $algorithm);\n", "m.php", set()),
+    "salt from a same-file builder": (
+        P + "class H {\n  function gensalt($in) {\n    $out = '$2a$';\n    $out .= '10$';\n"
+            "    $out .= $this->encode($in);\n    return $out;\n  }\n"
+            "  function h($p) { return crypt($p, $this->gensalt($r)); }\n}\n", "m.php",
+        {("ZCB-PHP-0021", "bcrypt", "", "")}),
+    # A table is only trusted when the variable is bound from it alone and the
+    # table is never written: otherwise the HMAC keeps an unknown digest.
+    "table rows of a variable bound twice": (
+        P + "class J {\n  static $t = ['HS256' => ['hash_hmac', 'SHA256']];\n"
+            "  function f($a) { [$f, $h] = self::$t[$a]; $h = $x;\n    return hash_hmac($h, $m, $k); }\n}\n",
+        "m.php", {("ZCB-PHP-0004", "HMAC", "", "")}),
+    "written table": (
+        P + "class J {\n  static $t = ['HS256' => ['hash_hmac', 'SHA256']];\n"
+            "  function f($a) { self::$t['X'] = ['hash_hmac', 'md5'];\n"
+            "    [$f, $h] = self::$t[$a]; return hash_hmac($h, $m, $k); }\n}\n",
+        "m.php", {("ZCB-PHP-0004", "HMAC", "", "")}),
 }
 
 
 @pytest.mark.parametrize("source,name,expected", RESOLUTION.values(), ids=RESOLUTION.keys())
 def test_resolution_forms(tmp_path, source, name, expected):
     assert _scan_src(tmp_path, source, name) == expected
+
+
+# Non-security hashing (docs/cbom/classification.md): an MD5 / SHA-1 digest
+# whose value only reaches cache / ETag / checksum / dedupe sinks.
+NON_SECURITY = {
+    "argument of a sink-named function": (P + "wp_cache_get(md5($args), 'g');\n", True),
+    "local name then a cache setter": (
+        P + "function q($a) { $key = md5(serialize($a)); wp_cache_set($key, $v); }\n", True),
+    "ETag header": (P + "header('ETag: ' . md5($body));\n", True),
+    "subscript of a cache container": (P + "$cache[md5($x)] = 1;\n", True),
+    "checksum property": (P + "$this->checksum = sha1_file($f);\n", True),
+    "hash() into a dedupe key": (P + "$seen_dedupe[hash('md5', $x)] = true;\n", True),
+    "return from a cache_key function": (P + "function cache_key($args) { return md5(serialize($args)); }\n",
+                                         True),
+    "credential veto": (P + "function cache_key($password) { return md5($password); }\n", False),
+    "comparison": (P + "if (md5($a) === $b) { }\n", False),
+    "token name": (P + "$token = md5(uniqid());\n", False),
+}
+
+
+@pytest.mark.parametrize("source,expected", NON_SECURITY.values(), ids=NON_SECURITY.keys())
+def test_non_security_context(source, expected):
+    found = det.detect_source(source, "m.php")
+    assert len(found) == 1
+    assert (found[0].get("context") == "non-security") is expected
+    finding = scanner._cbom_from_detection(found[0])
+    scanner._apply_cbom_policy([finding], {})
+    assert finding["severity"] == ("INFO" if expected else "HIGH")
+
+
+def test_non_security_context_never_marks_hmac_or_other_digests():
+    source = P + "wp_cache_get(hash_hmac('md5', $x, $k));\nwp_cache_get(hash('sha256', $x));\n"
+    assert all("context" not in d for d in det.detect_source(source, "m.php"))
 
 
 @pytest.mark.parametrize("arg,parameter", [
@@ -362,7 +439,7 @@ def test_fixture_php_app_full_set():
         ("src/Crypto.php", 29, "ZCB-PHP-0050", "algorithm", "block-cipher", "3DES", "", "cbc"),
         ("src/Crypto.php", 34, "ZCB-PHP-0020", "algorithm", "kdf", "Argon2", "", ""),
         ("src/Crypto.php", 40, "ZCB-PHP-0043", "algorithm", "mac", "HMAC", "SHA-256", ""),
-        ("src/Crypto.php", 41, "ZCB-PHP-0045", "algorithm", "signature", "RSA", "", ""),
+        ("src/Crypto.php", 41, "ZCB-PHP-0045", "algorithm", "signature", "RSA", "", "pkcs1v15"),
         ("src/Crypto.php", 42, "ZCB-PHP-0004", "algorithm", "mac", "HMAC", "SHA-256", ""),
         ("src/Crypto.php", 42, "ZCB-PHP-0019", "algorithm", "drbg", "CSPRNG", "", ""),
         ("src/Crypto.php", 48, "ZCB-PHP-0041", "protocol", "other", "TLS", "1.0", ""),

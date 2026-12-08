@@ -15,7 +15,10 @@ include it (``ngx_core.h`` including ``<openssl/ssl.h>``). A function named
 Calls must look like calls: a declaration (``int MD5(…);``), a member access
 (``obj.MD5(…)``, ``p->MD5(…)``) or a name in another namespace
 (``ns::MD5(…)``) is not a match. Values come from literals at the call, a
-same-file single-assignment literal, or an object-like ``#define``.
+same-file single-assignment literal, or an object-like ``#define``. An EC
+key is ECDSA unless key agreement (``SSL_CTX_set_tmp_ecdh``,
+``EVP_PKEY_derive``…) is in its function, or in a file that never signs:
+then it is ECDH (``key_agreement`` in the rules).
 
 Scanned trees are attacker-authored: symlinks are never followed, only
 regular files up to ``MAX_FILE_BYTES`` are read, files that cannot match are
@@ -26,6 +29,7 @@ integer literals.
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import posixpath
@@ -273,7 +277,7 @@ class _Arg:
 
 class _Rule:
     __slots__ = ("id", "libraries", "kind", "symbols", "table", "prefix", "rest", "tables", "patterns", "base",
-                 "args")
+                 "args", "ec_key", "family_from")
 
     def __init__(self, spec: dict, tables: dict[str, _Table], libraries: dict) -> None:
         rid = spec.get("id", "")
@@ -292,6 +296,14 @@ class _Rule:
         if "asset_type" not in self.base:
             raise ValueError(f"{rid}: needs an asset_type")
         self.args = [_Arg(rid, a, tables) for a in spec.get("args", ())]
+        # ec_key: an ECDSA detection of this rule is an EC key, which key
+        # agreement in its scope turns into ECDH (see _File._agreement).
+        self.ec_key: bool = spec.get("ec_key", False) is True
+        # family_from "key_agreement": the family is the file's one key-agreement key family.
+        self.family_from: str = spec.get("family_from", "")
+        if self.family_from not in ("", "key_agreement") or (self.family_from and (
+                spec.get("kind") != "call" or "family" in spec or spec.get("args"))):
+            raise ValueError(f"{rid}: family_from must be 'key_agreement', on a call rule without family or args")
         self.symbols: dict[str, int | None] = {}
         self.table: _Table | None = None
         self.prefix: str = spec.get("prefix", "")
@@ -310,7 +322,8 @@ class _Rule:
                 self.table = tables.get(spec["table"])
                 if self.table is None or any(self.table.by_ident(s) is None for s in symbols):
                     raise ValueError(f"{rid}: every symbol must resolve through table {spec['table']!r}")
-            elif "family" not in self.base and not any(a.tables and not a.display for a in self.args):
+            elif "family" not in self.base and not self.family_from and not any(
+                    a.tables and not a.display for a in self.args):
                 raise ValueError(f"{rid}: no family and nothing extracts one")
         else:
             if not self.prefix or self.args or "symbols" in spec:
@@ -368,6 +381,21 @@ class _Rules:
             if rule.kind != "call":
                 self.prefixed.append(rule)
         self.prefixes = tuple(sorted({r.prefix for r in self.prefixed}))
+        ka = doc.get("key_agreement")
+        if not isinstance(ka, dict) or not ka.get("note") or not ka.get("calls") or not ka.get("signature_calls") \
+                or not ka.get("derive_families") or not isinstance(ka.get("as"), dict):
+            raise ValueError("c.json: key_agreement needs a note, calls, signature_calls, derive_families and as")
+        self.agreement_calls = frozenset(ka["calls"])
+        self.signature_calls = frozenset(ka["signature_calls"])
+        if self.agreement_calls & self.signature_calls:
+            raise ValueError("c.json: key_agreement calls and signature_calls overlap")
+        if any(f not in FAMILIES for f in ka["derive_families"]):
+            raise ValueError("c.json: key_agreement derive_families must be vocabulary families")
+        self.derive_families = frozenset(ka["derive_families"])
+        _check_fields("key_agreement.as", ka["as"], frozenset(_FIELDS))
+        if ka["as"].get("family") not in self.derive_families:
+            raise ValueError("c.json: key_agreement.as must set a derive family")
+        self.agreement_fields: dict = ka["as"]
         self.version = hashlib.sha256(raw).hexdigest()[:12]
         words = sorted(self.symbols, key=lambda s: (-len(s), s))
         self.prefilter = re.compile(
@@ -720,10 +748,19 @@ class _File:
     def run(self) -> None:
         t = self.t
         symbols, prefixes = _R.symbols, _R.prefixes
+        agreement: list[int] = []
+        signs = False
+        ec_keys: list[tuple[int, dict]] = []
+        derives: list[tuple[int, _Rule, str]] = []
         for k, tok in enumerate(t):
             if tok.kind != "ident" or k in self.consumed:
                 continue
             name = tok.value
+            if (name in _R.agreement_calls or name in _R.signature_calls) and self._called(k):
+                if name in _R.agreement_calls:
+                    agreement.append(k)
+                else:
+                    signs = True
             if name not in symbols and not name.startswith(prefixes):
                 continue
             found = self._match(k, nested_ok=True)
@@ -731,6 +768,9 @@ class _File:
                 continue
             rule, variants, consumed, evidence = found
             self.consumed.update(consumed)
+            if rule.family_from:
+                derives.append((k, rule, evidence))
+                continue
             for v in variants:
                 if not v.get("family"):
                     continue
@@ -738,6 +778,58 @@ class _File:
                 det.update(file_path=self.path, line=tok.line, rule_id=rule.id, evidence=evidence,
                            detector=DETECTOR)
                 self.out.append(det)
+                if rule.ec_key and det["family"] == "ECDSA":
+                    ec_keys.append((k, det))
+        if agreement:
+            self._agreement(agreement, signs, ec_keys, derives)
+
+    def _called(self, k: int) -> bool:
+        return k + 1 < self.n and _is(self.t[k + 1], "(") and self.pair[k + 1] > k and self._is_use(k)
+
+    def _blocks(self) -> list[tuple[int, int]]:
+        """Top-level brace blocks (function bodies, initialisers) as (open, close)."""
+        t, pair, out = self.t, self.pair, []
+        k = 0
+        while k < self.n:
+            if t[k].kind == "punct" and t[k].value in "([{" and pair[k] > k:
+                if t[k].value == "{":
+                    out.append((k, pair[k]))
+                k = pair[k] + 1
+            else:
+                k += 1
+        return out
+
+    def _agreement(self, agreement: list[int], signs: bool, ec_keys: list[tuple[int, dict]],
+                   derives: list[tuple[int, _Rule, str]]) -> None:
+        """An EC key is used for key agreement (ECDH), not ECDSA, when a
+        key-agreement call (SSL_CTX_set_tmp_ecdh, EVP_PKEY_derive,
+        ECDH_compute_key) is in the same function, or anywhere in a file
+        that makes no signature call. EVP_PKEY_derive then takes the file's
+        one key-agreement family (and its curve when there is one)."""
+        blocks = self._blocks()
+        opens = [o for o, _ in blocks]
+
+        def block_of(k: int) -> int:
+            i = bisect.bisect_right(opens, k) - 1
+            return i if i >= 0 and blocks[i][0] < k < blocks[i][1] else -1
+
+        scopes = {block_of(k) for k in agreement} - {-1}
+        for k, det in ec_keys:
+            if not signs or block_of(k) in scopes:
+                det.update(_R.agreement_fields)
+        families = {d["family"] for d in self.out if d["family"] in _R.derive_families}
+        if len(families) != 1 or not derives:
+            return
+        family = families.pop()
+        params = {d["parameter"] for d in self.out if d["family"] == family}
+        parameter = next(iter(params)) if len(params) == 1 else ""
+        primitive = _R.agreement_fields.get("primitive", "")
+        for k, rule, evidence in derives:
+            det = {f: rule.base.get(f, "") for f in _FIELDS}
+            det.update(family=family, primitive=primitive or det["primitive"], parameter=parameter,
+                       file_path=self.path, line=self.t[k].line, rule_id=rule.id, evidence=evidence,
+                       detector=DETECTOR)
+            self.out.append(det)
 
 
 def detect_source(src: str, file_path: str, libraries: Iterable[str] = ()) -> list[dict]:
