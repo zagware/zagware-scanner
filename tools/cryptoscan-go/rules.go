@@ -44,7 +44,7 @@ func (a Asset) override(b Asset) Asset {
 }
 
 type ParamFrom struct {
-	Via   string `json:"via"` // callee | symbol | int | byte_len
+	Via   string `json:"via"` // callee | symbol | int | byte_len | asset
 	Arg   int    `json:"arg"`
 	Table string `json:"table"`
 }
@@ -56,7 +56,7 @@ type ValuesFrom struct {
 
 type GoRule struct {
 	ID            string      `json:"id"`
-	Match         string      `json:"match"` // call | ref | block_mode | field
+	Match         string      `json:"match"` // call | ref | block_mode | field | value
 	Symbols       []string    `json:"symbols"`
 	Type          string      `json:"type"`
 	Field         string      `json:"field"`
@@ -106,6 +106,7 @@ type Rules struct {
 
 	// Indexes built by index().
 	bySymbol     map[string][]*GoRule // call and block_mode rules
+	byValue      map[string][]*GoRule // value rules
 	byRef        map[string][]*GoRule
 	byType       map[string][]*GoRule // field rules, composite-literal form
 	byField      map[string][]*GoRule // field rules with assign: true
@@ -179,9 +180,10 @@ func (r *Rules) validate() error {
 		if g.Note == "" {
 			return fmt.Errorf("%s: missing note", g.ID)
 		}
-		// block_mode takes its family from the block's rule; field rules may
-		// take theirs from the lookup entry.
-		partial := g.Match == "block_mode" || g.Match == "field"
+		// block_mode takes its family from the block's rule; field, value
+		// and asset-argument rules may take theirs from the lookup entry.
+		partial := g.Match == "block_mode" || g.Match == "field" || g.Match == "value" ||
+			(g.ParameterFrom != nil && g.ParameterFrom.Via == "asset")
 		if err := checkAsset(g.ID, g.Asset, partial); err != nil {
 			return err
 		}
@@ -205,6 +207,19 @@ func (r *Rules) validate() error {
 			if _, ok := r.AssetLookups[g.Values.Table]; !ok {
 				return fmt.Errorf("%s: unknown asset lookup %q", g.ID, g.Values.Table)
 			}
+		case "value":
+			if len(g.Symbols) == 0 || g.Values == nil || g.Values.From != "value" {
+				return fmt.Errorf("%s: value rule needs symbols and values.from \"value\"", g.ID)
+			}
+			tbl, ok := r.AssetLookups[g.Values.Table]
+			if !ok {
+				return fmt.Errorf("%s: unknown asset lookup %q", g.ID, g.Values.Table)
+			}
+			for _, s := range g.Symbols {
+				if _, ok := tbl[s]; !ok {
+					return fmt.Errorf("%s: symbol %q not in asset lookup %q", g.ID, s, g.Values.Table)
+				}
+			}
 		default:
 			return fmt.Errorf("%s: unknown match %q", g.ID, g.Match)
 		}
@@ -213,6 +228,10 @@ func (r *Rules) validate() error {
 			case "callee", "symbol", "byte_len":
 				if _, ok := r.Lookups[p.Table]; !ok {
 					return fmt.Errorf("%s: unknown lookup %q", g.ID, p.Table)
+				}
+			case "asset":
+				if _, ok := r.AssetLookups[p.Table]; !ok {
+					return fmt.Errorf("%s: unknown asset lookup %q", g.ID, p.Table)
 				}
 			case "int":
 				if _, ok := r.Lookups[p.Table]; p.Table != "" && !ok {
@@ -259,6 +278,7 @@ func (r *Rules) validate() error {
 
 func (r *Rules) index() {
 	r.bySymbol = map[string][]*GoRule{}
+	r.byValue = map[string][]*GoRule{}
 	r.byRef = map[string][]*GoRule{}
 	r.byType = map[string][]*GoRule{}
 	r.byField = map[string][]*GoRule{}
@@ -279,6 +299,11 @@ func (r *Rules) index() {
 		case "ref":
 			for _, s := range g.Symbols {
 				r.byRef[s] = append(r.byRef[s], g)
+				addPath(s)
+			}
+		case "value":
+			for _, s := range g.Symbols {
+				r.byValue[s] = append(r.byValue[s], g)
 				addPath(s)
 			}
 		case "field":

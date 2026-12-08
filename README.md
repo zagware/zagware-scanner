@@ -722,13 +722,14 @@ every rule has a test.
 [per-language support](docs/cbom/language-support.md) (name resolution, values read, assumed
 defaults, known gaps), the full [classification table](docs/cbom/classification.md), the
 [rule catalogue](docs/cbom/rules.md), and the [real-world validation](docs/cbom/validation.md):
-99.7% precision across 1,286 hand-labelled assets in 27 open-source repositories.
+99.9% precision across 1,465 hand-labelled assets in 27 open-source repositories.
 
 Not yet: Swift, Bicep, Helm/Kubernetes manifests, Terraform modules (a `module` block's inputs are
 not followed into the module), and crypto chosen by framework configuration rather than code
-(Spring Security password encoders, ASP.NET Core Data Protection, Laravel's `Crypt`/`Hash`,
-Rails credentials). Generated bundles you commit (for example a `dist/` directory) are scanned like
-any other source; exclude them with `ZAGWARE_EXCLUDE_PATHS`.
+(Spring Security password encoders, ASP.NET Core Data Protection, Laravel's `Hash` driver, Rails
+credentials; Laravel's encrypter `cipher` in `config/app.php` is read). Generated bundles you commit
+(for example a `dist/` directory) are scanned like any other source; exclude them with
+`ZAGWARE_EXCLUDE_PATHS`.
 
 > ⚠️ **This is an inventory, not proof of absence.** Static detection cannot see cryptography chosen
 > at runtime, loaded from configuration, behind reflection, or inside native libraries. A clean
@@ -789,13 +790,14 @@ override to `none` makes it inventory only, a severity below `ZAGWARE_MIN_SEVERI
 finding at all, and a suppression removes it. Because the file comes from the PR branch, a pull
 request can change it: review it like `suppressions.yaml`.
 
-**Non-security hashing (heuristic).** In Python and Go, an MD5 or SHA-1 digest whose result only
-feeds ETags, cache keys, checksums or dedupe keys, or a Python `hashlib` call with
-`usedforsecurity=False`, is reported at INFO and marked "likely non-security use (heuristic)". It
-never gates. One security-relevant use of the same digest in the file keeps the asset HIGH, and so
-does a credential-like name in the digest's input or the enclosing function (`password`, `token`,
-`secret`, `session`, `salt`…). It reads names, so the author of the code decides its outcome:
-`usedforsecurity=False` on a password hash hides it from the gate, and only review catches that.
+**Non-security hashing (heuristic).** In Python, Go, PHP, JavaScript/TypeScript, Java/Kotlin and
+C#, an MD5 or SHA-1 digest whose result only feeds ETags, cache keys, checksums or dedupe keys, or
+a Python `hashlib` call with `usedforsecurity=False`, is reported at INFO and marked "likely
+non-security use (heuristic)". It never gates. One security-relevant use of the same digest in the
+file keeps the asset HIGH, and so does a credential-like name in the digest's input or the
+enclosing function (`password`, `token`, `secret`, `session`, `salt`…). It reads names, so the
+author of the code decides its outcome: `usedforsecurity=False` on a password hash hides it from
+the gate, and only review catches that.
 
 **Files that were not inspected.** A file over 1 MiB, one that does not parse, and one whose
 analysis runs past `ZAGWARE_CBOM_FILE_TIMEOUT` (10 s) is skipped, so any cryptography in it is

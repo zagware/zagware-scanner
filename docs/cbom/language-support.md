@@ -10,31 +10,34 @@ what happens to a detection afterwards is in [classification.md](classification.
 |---|---|---|---|---|---|
 | Certificates | `.pem` `.crt` `.cer` `.der` `.p7b`… and PEM blocks in any file | `theia:certificates` | X.509 parsing (CBOMkit-theia) | n/a | 1 |
 | OpenSSL config | `openssl.cnf` | `theia:opensslconf` | Config parsing (CBOMkit-theia) | n/a | 3 |
-| Python | `*.py` | `zagware:python` | Full syntax tree (stdlib `ast`) | Imports and aliases, per scope | 73 |
-| Go | `*.go` | `zagware:go` | Full syntax tree (`go/parser`) | Imports, including renamed imports | 74 |
+| Python | `*.py` | `zagware:python` | Full syntax tree (stdlib `ast`) | Imports and aliases, per scope | 82 |
+| Go | `*.go` | `zagware:go` | Full syntax tree (`go/parser`) | Imports, including renamed imports | 79 |
 | Key files | any file | `zagware:keys` | PEM and OpenSSH formats (`encoding/pem`, `crypto/x509`) | n/a | 8 |
-| Java, Kotlin | `*.java` `*.kt` `*.kts` | `zagware:jvm` | Tokens (`zagware_cbom.clike`) | Imports (explicit, wildcard, Kotlin `as`) or fully-qualified names | 22 |
+| Java, Kotlin | `*.java` `*.kt` `*.kts` | `zagware:jvm` | Tokens (`zagware_cbom.clike`) | Imports (explicit, wildcard, Kotlin `as`) or fully-qualified names | 26 |
 | JDK policy | `java.security`, `*.security` | `zagware:jvm` | `java.util.Properties` syntax | n/a | 3 |
-| JavaScript, TypeScript | `*.js` `*.mjs` `*.cjs` `*.jsx` `*.ts` `*.tsx` `*.mts` `*.cts` | `zagware:js` | Tokens (`zagware_cbom.clike`) | `require`, ES `import`, TS `import = require`, known globals | 38 |
-| C#, .NET | `*.cs` (not `*.Designer.cs`, `*.g.cs`) | `zagware:csharp` | Tokens (`lex_csharp`) | `using` (plain, alias, `static`, `global`), `<Using>` in `*.csproj`, enclosing namespaces | 30 |
-| Rust | `*.rs` | `zagware:rust` | Tokens (`lex_rust`) | `use` trees, `extern crate`, crate paths in place | 33 |
-| C, C++, Objective-C | `*.c` `*.h` `*.cc` `*.cpp` `*.cxx` `*.c++` `*.hh` `*.hpp` `*.hxx` `*.inl` `*.m` `*.mm` | `zagware:c` | Tokens (`lex_c`) | The library's header included by the file, directly or through the tree's own headers | 65 |
-| PHP | `*.php` `*.phtml` `*.inc` (code inside `<?php` only) | `zagware:php` | Tokens (`lex_php`) | Global functions (case-insensitive), `use` / `use function` / `use const`, namespaces | 54 |
-| Ruby | `*.rb` `*.rake` `*.gemspec`, `Rakefile`, `Gemfile` | `zagware:ruby` | Tokens (`lex_ruby`) | Constant paths from the root (`OpenSSL::Cipher`), same-file aliases and `include` | 38 |
-| Terraform, CloudFormation, ARM | `*.tf` `*.tf.json`, CloudFormation and ARM templates (`*.json` `*.yaml` `*.yml` `*.template`) | `zagware:iac` | HCL tokens, JSON, a CloudFormation YAML subset (`iac_tree`) | Resource type and attribute path | 20 |
-| Dependencies | the SCA engine's Syft SBOM | `zagware:deps` | SBOM packages (purls) | A curated map of 130 packages | 1 |
+| JavaScript, TypeScript | `*.js` `*.mjs` `*.cjs` `*.jsx` `*.ts` `*.tsx` `*.mts` `*.cts` | `zagware:js` | Tokens (`zagware_cbom.clike`) | `require`, ES `import`, TS `import = require`, known globals | 43 |
+| C#, .NET | `*.cs` (not `*.Designer.cs`, `*.g.cs`) | `zagware:csharp` | Tokens (`lex_csharp`) | `using` (plain, alias, `static`, `global`), `<Using>` in `*.csproj`, enclosing namespaces | 32 |
+| Rust | `*.rs` | `zagware:rust` | Tokens (`lex_rust`) | `use` trees, `extern crate`, crate paths in place | 35 |
+| C, C++, Objective-C | `*.c` `*.h` `*.cc` `*.cpp` `*.cxx` `*.c++` `*.hh` `*.hpp` `*.hxx` `*.inl` `*.m` `*.mm` | `zagware:c` | Tokens (`lex_c`) | The library's header included by the file, directly or through the tree's own headers | 67 |
+| PHP | `*.php` `*.phtml` `*.inc` (code inside `<?php` only) | `zagware:php` | Tokens (`lex_php`) | Global functions (case-insensitive), `use` / `use function` / `use const`, namespaces | 58 |
+| Ruby | `*.rb` `*.rake` `*.gemspec`, `Rakefile`, `Gemfile` | `zagware:ruby` | Tokens (`lex_ruby`) | Constant paths from the root (`OpenSSL::Cipher`), same-file aliases and `include` | 42 |
+| Terraform, CloudFormation, ARM | `*.tf` `*.tf.json`, CloudFormation and ARM templates (`*.json` `*.yaml` `*.yml` `*.template`) | `zagware:iac` | HCL tokens, JSON, a CloudFormation YAML subset (`iac_tree`) | Resource type and attribute path | 22 |
+| Dependencies | the SCA engine's Syft SBOM | `zagware:deps` | SBOM packages (purls) | A curated map of 183 packages | 1 |
 
 ## What every detector has in common
 
 - **Literals only.** A key size, curve, digest, mode or version is read when it is written as a
-  literal at the call (`1024`, `"P-256"`, `'aes-128-ecb'`). Every detector except Python's also
-  follows a name bound once in the same file to a literal (`const ALG = "AES/GCM/NoPadding"`,
-  `#define BITS 1024`, `static const`, a Rust `const`, a PHP `define()`, a Ruby constant).
-  Python reads literal arguments only.
+  literal at the call (`1024`, `"P-256"`, `'aes-128-ecb'`). Every detector also follows a name
+  bound once in the same file to a literal (`const ALG = "AES/GCM/NoPadding"`, `#define BITS 1024`,
+  `static const`, a Rust `const`, a PHP `define()`, a Ruby constant, a Python module, class or
+  local name assigned once).
 - **Unknown values degrade, never guess.** A non-literal size leaves the parameter empty and the
   asset is classified at family level (`RSA`, `AES-GCM`). A non-literal *algorithm name*, a string
   concatenation, or an interpolated string (`` `aes-${bits}-cbc` ``, Kotlin `"AES/$mode"`) is not
-  reported at all, because the family itself is unknown.
+  reported at all, because the family itself is unknown. The exceptions are values the file
+  itself pins down: Java `+` concatenations of literals and same-file constants, and the
+  same-file algorithm tables described per language below (Python, JavaScript/TypeScript, PHP).
+  Values never cross files.
 - **Comments are not code**, and strings are only values. `// Cipher.getInstance("DES")` and a
   regex literal containing `createHash('md5')` report nothing.
 - **Pre-filtering.** Every detector skips a file whose bytes mention none of its module or API
@@ -109,7 +112,11 @@ else (`hash_algo = sha256`, a default argument, an unknown call's argument) it i
 A reference that is a value in a table under a key naming HMAC (paramiko's
 `{"hmac-sha1": {"class": sha1}}`) is reported as HMAC with that digest, not as a bare hash. A hash
 object that never hashes anything and is only asked for its size or name
-(`os.urandom(sha1().digest_size)`) is not a use. Arguments are read by position or keyword.
+(`os.urandom(sha1().digest_size)`) is not a use, and neither is a class named in a type check
+(`isinstance(c, ec.SECP256R1)`), a comparison or an annotation. Arguments are read by position or
+keyword, also through a same-file constant: a name assigned exactly once (`KEY_SIZE = 2048`,
+`curve = ec.SECP384R1()`, `H = hashlib.sha256`) or a class attribute read through its class
+(`RSAAlgorithm.SHA256`). `self.X` and `cls.X` are never followed (a subclass may override them).
 `*args` and `**kwargs` make the argument unreadable, so its value is left unknown.
 
 **Coverage.**
@@ -120,7 +127,7 @@ object that never hashes anything and is only asked for its size or name
 | `hmac` | `new`, `HMAC`, `digest` | `digestmod` (name, constructor or module) |
 | `ssl` | `PROTOCOL_*` constants that pin a version, `TLSVersion.*` members | Version |
 | `secrets` | Every random-value function (CSPRNG inventory) | — |
-| pyca `cryptography` | RSA/DSA/DH key generation, EC keys and curves (including the binary `SECT*` curves), ECDH, ECDSA, Ed25519/Ed448, X25519/X448, ML-KEM-768/1024 (`mlkem.MLKEM768PrivateKey.generate`…), `Cipher(algorithm, mode)`, cipher algorithm classes, AEADs (`AESGCM`, `AESCCM`, `AESOCB3`, `AESSIV`, `AESGCMSIV`, `ChaCha20Poly1305`), hashes, HMAC, PBKDF2HMAC, HKDF, Scrypt, Argon2id, Fernet | `key_size`, curve objects, algorithm and mode objects, `bit_length` |
+| pyca `cryptography` | RSA/DSA/DH key generation, EC keys and curves (including the binary `SECT*` curves), ECDH, ECDSA, Ed25519/Ed448, X25519/X448, ML-KEM-768/1024 (`mlkem.MLKEM768PrivateKey.generate`…), `Cipher(algorithm, mode)`, cipher algorithm classes, AEADs (`AESGCM`, `AESCCM`, `AESOCB3`, `AESSIV`, `AESGCMSIV`, `ChaCha20Poly1305`), hashes (called or passed as a class: `SHA256 = hashes.SHA256`), HMAC, PBKDF2HMAC, HKDF, Scrypt, Argon2id, Fernet. RSA padding: `padding.PSS(...)` is an RSA-PSS signature, `padding.OAEP(...)` RSA encryption, and `padding.PKCS1v15()` passed to `key.sign`/`verify` an RSA-PKCS1V15 signature (to `encrypt`/`decrypt` RSA encryption). A curve class passed as an argument (`ECAlgorithm(SHA256, SECP256K1)`) is ECDSA on that curve; cipher and AEAD classes stored in a dict literal (`{"class": algorithms.AES, "mode": modes.CTR}`) are reported with the mode class next to them | `key_size`, curve objects, algorithm and mode objects, `bit_length` |
 | PyCryptodome (`Crypto.*`, `Cryptodome.*`) | Block and stream ciphers and their `MODE_*`, hashes (including `Crypto.Hash.keccak`, reported as Keccak), HMAC, RSA/DSA/ECC keys, PBKDF2, scrypt, HKDF, bcrypt, `get_random_bytes` | Mode constant, key bits, curve name, `digest_bits` |
 | PyNaCl | `SecretBox`, `Aead`, public-key `Box`/`SealedBox`, signing keys, `pwhash` (`argon2i`, `argon2id`, `scrypt` and `scryptsalsa208sha256`: `kdf`, `str`, `verify`), `nacl.hash`, `nacl.utils.random` | — |
 | PyJWT, python-jose | `encode` (algorithm) and `decode` (each entry of `algorithms`, including `none`) | Algorithm strings |
@@ -142,11 +149,12 @@ object that never hashes anything and is only asked for its size or name
 as ECDSA, which classifies identically. PyNaCl's XChaCha20-Poly1305 is reported as
 ChaCha20-Poly1305.
 
-**Not covered.** PyCryptodome cipher key sizes (they come from the key bytes). `ECC.import_key`
-(curve unknown). A custom `prf` passed to PyCryptodome's PBKDF2. Crypto reached through
-`getattr`, `importlib`, or a variable holding a module. Algorithm classes stored in a table and
-instantiated elsewhere (`{"cipher": algorithms.AES, "mode": modes.CTR}`), RSA padding objects
-(`padding.PSS`, `PKCS1v15`), and hand-written modular arithmetic (`pow(g, x, p)` Diffie-Hellman).
+**Not covered.** PyCryptodome cipher key sizes (they come from the key bytes), and key sizes in a
+cipher table (`"key-size": 16`). `ECC.import_key` (curve unknown). A custom `prf` passed to
+PyCryptodome's PBKDF2. Crypto reached through `getattr`, `importlib`, or a variable holding a
+module. RSA key sizes at `sign`/`verify` (the key is a parameter), a `PKCS1v15()` stored in a
+variable before use (encryption or signature cannot be told), constants from other files, and
+hand-written modular arithmetic (`pow(g, x, p)` Diffie-Hellman).
 
 ---
 
@@ -165,20 +173,23 @@ connects a block cipher to the mode built from it in the same function.
 | `crypto/md5`, `sha1`, `sha256`, `sha512`, `sha3` | Constructors and `Sum*`; `sha3.NewLegacyKeccak256/512` as Keccak | Digest size from the function |
 | `crypto/des`, `rc4`, `aes` | Cipher constructors | AES key size from a known key length |
 | `crypto/cipher` | GCM, CBC, CTR, CFB, OFB over a block cipher created in the same function | Family and key size from that cipher |
-| `crypto/rsa` | Key generation, PKCS#1 v1.5/PSS signatures, OAEP/PKCS#1 encryption | Modulus bits for `GenerateKey` |
+| `crypto/rsa` | Key generation, PKCS#1 v1.5 and PSS signatures (mode `pkcs1v15` / `pss`, from the function name), OAEP/PKCS#1 encryption | Modulus bits for `GenerateKey` |
 | `crypto/ecdsa`, `crypto/elliptic` | Key generation, signatures, `elliptic.P*` curves | Curve |
 | `crypto/ecdh` | `P256`, `P384`, `P521`, `X25519` | Curve |
 | `crypto/ed25519`, `crypto/dsa` | Keys and signatures | DSA size from the `dsa.L*N*` constant |
 | `crypto/hmac`, `crypto/pbkdf2`, `crypto/hkdf` | HMAC, PBKDF2, HKDF | The hash argument: a constructor (`sha256.New`) or a `crypto.Hash` value's constructor (`crypto.SHA256.New`) |
-| `crypto/mlkem`, `crypto/mldsa`, `crypto/hpke` | ML-KEM-768/1024, ML-DSA parameter sets, HPKE KEMs (pure and hybrid), AEADs and KDFs | Parameter set |
+| `crypto` | A `crypto.Hash` constant passed as a value: a call argument (`rsa.SignPSS(r, k, crypto.SHA256, …)`) or a composite-literal element (`&SigningMethodHMAC{"HS256", crypto.SHA256}`, a map literal's values) | The digest |
+| `crypto/mlkem`, `crypto/mldsa`, `crypto/hpke`, `filippo.io/hpke` | ML-KEM-768/1024 constructors and the `EncapsulationKey768`/`DecapsulationKey768` (and 1024) types wherever they are named (parameters, fields, variables), ML-DSA parameter sets, HPKE KEMs (pure, hybrid, and `DHKEM(curve)` as ECDH or X25519), AEADs and KDFs | Parameter set, DHKEM curve |
 | `crypto/rand` | `Read`, `Int`, `Prime`, `Text`, `Reader` (CSPRNG inventory) | — |
 | `crypto/tls` | `tls.Config{MinVersion, MaxVersion, CipherSuites, CurvePreferences}`, and the same fields assigned later (`cfg.MinVersion = tls.VersionTLS10`) | `tls.Version*` constants in those fields only, never in comparisons; RC4 and 3DES suites; classical and hybrid ML-KEM groups |
 | `golang.org/x/crypto` | md4, ripemd160, blowfish, cast5, twofish, salsa20, chacha20, chacha20poly1305, curve25519, bcrypt, scrypt, argon2, pbkdf2, hkdf, blake2b/2s, sha3 (legacy Keccak as Keccak), nacl box/secretbox/sign, ed25519 | As for the stdlib equivalents |
 
 **Not covered.** Crypto behind interfaces, function values or reflection. Values computed at run
-time. A `crypto.Hash` constant used on its own (`crypto.SHA256` in a struct literal) rather than
-through `.New`. `crypto/mldsa` is Go 1.27+ and the rules are ready for it, but the pinned
-toolchain (Go 1.26) does not ship it.
+time. A `crypto.Hash` constant in a comparison, a `switch` case, a map key or a plain assignment
+(`h := crypto.SHA256`), or used through a struct field (`m.Hash`). The hybrid KEM behind
+`hpke.NewHybridPublicKey(pq, t)`, which depends on the key types. A `DHKEM` whose curve is not a
+`crypto/ecdh` call or symbol in the same function. `crypto/mldsa` is Go 1.27+ and the rules are
+ready for it, but the pinned toolchain (Go 1.26) does not ship it.
 
 **Known false positive.** Matching is name-based: a local variable that shadows an imported crypto
 package name (`md5 := ...; md5.New()`) is still matched.
@@ -227,7 +238,7 @@ not reported, and neither is an unrelated `Calendar.getInstance()`. Kotlin const
 | `Cipher` | Family, key size and mode from the transformation `ALG[/MODE[/PADDING]]` | See below |
 | `MessageDigest` | The digest | |
 | `Mac` | HMAC with the digest (`HmacSHA256` → HMAC SHA-256) | |
-| `Signature` | The key algorithm **and** the digest, as two assets | `SHA1withRSA` → RSA + SHA-1. Bare schemes: `Ed25519`, `RSASSA-PSS`, `ML-DSA-65` |
+| `Signature` | The key algorithm **and** the digest, as two assets | `SHA1withRSA` → RSA-PKCS1V15 + SHA-1; `RSASSA-PSS`, `SHA256withRSA/PSS` and `…withRSAandMGF1` → RSA-PSS. Bare schemes: `Ed25519`, `ML-DSA-65` |
 | `KeyPairGenerator` | The key algorithm, sized from `initialize(n)` or a parameter spec | See key sizes |
 | `KeyGenerator` | The symmetric algorithm, sized from `init(n)` | |
 | `KeyAgreement` | DH, ECDH, XDH, X25519, X448 | |
@@ -280,8 +291,21 @@ ECDH, Ed25519/Ed448, X25519/X448, ElGamal, ML-KEM/Kyber, ML-DSA/Dilithium, SLH-D
 `SCrypt` and `BCrypt`. A digest passed into `HMac`, HKDF or PBKDF2 becomes their parameter and is
 not reported again.
 
+**Values that are not literals at the call.** A `static final` field or local assigned once to a
+literal, another such constant, or a `+` concatenation of those (`"HmacSHA" + BITS`) is followed,
+in any declaration order. A JCA name handed to a constructor of the project's own classes (`new
+RSAAlgorithm("RS256", "SHA256withRSA", …)`, `this(…)`, `super(…)`, a capitalised Kotlin call) is
+reported where it is written (rule ZCB-JV-0026), because it reaches `getInstance` in another file.
+Only whole names count there: `<DIGEST>with<KEYALG>` with both halves known, `Hmac<DIGEST>`,
+`ALG/MODE/PADDING`, and the distinctive `RSASSA-PSS` and `AESWrap*`. Plain names such as `"RSA"`
+or `"AES"` are too common in other strings and are not reported from constructors.
+
+**Non-security hashing.** A `MessageDigest.getInstance("MD5" | "SHA-1")` digest used only as a
+cache key, ETag, checksum or dedupe key is marked as likely non-security use (see
+[classification.md](classification.md#non-security-hashing-heuristic)).
+
 **Assumed defaults.** A block cipher with no mode is ECB (as above). `PKCS5S2ParametersGenerator()`
-uses SHA-1. `XDH` generates X25519.
+uses SHA-1. `XDH` generates X25519. `<DIGEST>withRSA` is PKCS#1 v1.5.
 
 **Not covered.** Camellia, SEED, ARIA, SM4, ECIES, DHKEM and Keccak engines (no family in the
 classification vocabulary). The OAEP digest (`OAEPWithSHA-1…` would otherwise read as a broken
@@ -345,12 +369,25 @@ are followed through methods that return their receiver.
 |---|---|---|
 | Node `crypto` | `createHash`/`hash`, `createHmac`, `createCipheriv`/`createDecipheriv` (and the deprecated `createCipher`), `generateKeyPair(Sync)`, `generateKey(Sync)`, `createSign`/`createVerify`/`sign`/`verify`, `pbkdf2(Sync)`, `scrypt(Sync)`, `hkdf(Sync)`, `createECDH`, `createDiffieHellman`, `getDiffieHellman`/`createDiffieHellmanGroup`, and `randomBytes`/`randomInt`/`randomUUID`/`randomFill`/`getRandomValues` (CSPRNG) | OpenSSL digest and cipher names (`aes-128-ecb`, `aes256`, `des-ede3-cbc`, `bf-cbc`, `chacha20-poly1305`, `id-aes128-GCM`…); `modulusLength`, `namedCurve`, `primeLength`, `group`, `hashAlgorithm`; AES `length`; MODP group sizes |
 | TLS (`tls`, `https`, `http2`) | `minVersion`/`maxVersion: 'TLSv1'`…, `secureProtocol: 'TLSv1_method'`…, and assignments to `tls.DEFAULT_MIN_VERSION`/`DEFAULT_MAX_VERSION` | Version strings |
-| WebCrypto `subtle` | `digest`, `generateKey`, `importKey`, `encrypt`, `decrypt`, `sign`, `verify`, `deriveKey`, `deriveBits`, `wrapKey`, `unwrapKey`, with the algorithm as a string or object | `name` (RSA-OAEP, RSASSA-PKCS1-v1_5, RSA-PSS, ECDSA, ECDH, Ed25519, Ed448, X25519, X448, AES-GCM/CBC/CTR/KW, HMAC, PBKDF2, HKDF), `modulusLength`, `namedCurve`, `length`, `hash` (as a string or `{ name }`) |
+| WebCrypto `subtle` | `digest`, `generateKey`, `importKey`, `encrypt`, `decrypt`, `sign`, `verify`, `deriveKey`, `deriveBits`, `wrapKey`, `unwrapKey`, with the algorithm as a string or object | `name` (RSA-OAEP, RSASSA-PKCS1-v1_5 as RSA-PKCS1V15, RSA-PSS, ECDSA, ECDH, Ed25519, Ed448, X25519, X448, AES-GCM/CBC/CTR/KW, HMAC, PBKDF2, HKDF), `modulusLength`, `namedCurve`, `length`, `hash` (as a string or `{ name }`). `deriveBits`/`deriveKey` with a `public` member is ECDH (X25519/X448 when the name says so) |
 | `jsonwebtoken` | `sign` (`algorithm`), `verify` (each entry of `algorithms`, including `none`) | Algorithm strings |
 | `jose` | `SignJWT`/`CompactSign`/`FlattenedSign` `.setProtectedHeader({ alg })`, `jwtVerify`/`compactVerify`/`flattenedVerify`/`generalVerify` `algorithms`, `generateKeyPair`/`generateSecret` | `alg`, `modulusLength`, `crv` |
 | `node-forge` | `forge.md.*.create()`, `forge.hmac.create().start(md, …)`, `forge.cipher.createCipher`/`createDecipher`, `forge.pki.rsa.generateKeyPair`, Ed25519 keys, `forge.random.getBytes`, `forge.pkcs5.pbkdf2` | Digest and cipher names, `bits` |
 | `crypto-js` | `CryptoJS.MD5`/`SHA1`/`SHA256`/`SHA3`/`RIPEMD160`…, `Hmac*`, `AES`/`DES`/`TripleDES`/`RC4`/`Blowfish` `.encrypt`/`.decrypt`, `PBKDF2` | `mode: CryptoJS.mode.ECB` (default CBC), `hasher`, SHA3 `outputLength` |
 | `bcrypt`, `bcryptjs` | `hash`, `hashSync`, `genSalt`, `genSaltSync`, `compare`, `compareSync` | — |
+| Node key objects | `createPrivateKey`/`createPublicKey({ key, format, type })` with `type: 'pkcs1'` (RSA) or `'sec1'` (EC) | A bare key, `spki`/`pkcs8` and `createSecretKey` carry no algorithm and are not reported |
+
+**Algorithm tables.** WebCrypto algorithm objects written outside a `subtle.*` call (`{ name:
+'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }` in a `switch`, an object table or a function's return) are
+reported where they are written (ZCB-JS-0040, with their `hash` as ZCB-JS-0041). Such an object
+needs a WebCrypto `name` and at least one algorithm parameter member, so other objects with a
+`name` are never read. Within a file, a `let` filled by a `switch`, a function returning algorithm
+objects or names, an object table indexed by the algorithm, and a ternary of literals all reach
+the call that uses them, which reports each possible value. Values never cross files.
+
+**Non-security hashing.** A `createHash('md5' | 'sha1')` or `crypto.hash('md5' | 'sha1', …)`
+digest used only as a cache key, ETag, checksum or dedupe key is marked as likely non-security use
+(see [classification.md](classification.md#non-security-hashing-heuristic)).
 
 TLS option keys are only reported in files that load `tls`, `https` or `http2`, or call
 `createSecureContext`, `createServer`, `createSecureServer`, `connect` or `Agent`, and only when
@@ -371,8 +408,8 @@ the value is a TLS version (so `{ minVersion: '1.2.3' }` in a semver config is i
 crypto-js `EvpKDF`, `algo.X.createEncryptor` and `algo.HMAC.create`. The old `forge.aes.*` and
 `forge.rc2.*` APIs. JWE key-management and content-encryption algorithms (only JWS `alg`). Node's
 `mgf1HashAlgorithm` and DSA `divisorLength` options. The `argon2` npm package. Algorithm objects
-held in non-`const` variables or built by expressions. Browser crypto libraries other than those
-listed (e.g. `tweetnacl`, `@noble/*`, `sjcl`).
+built from runtime values (`{ name: key.algorithm.name }` is only ECDH when it has a `public`
+member). Browser crypto libraries other than those listed (e.g. `tweetnacl`, `@noble/*`, `sjcl`).
 
 Committed bundles (`dist/`, `build/`, vendored `*.js`) are scanned like source unless they are
 minified with a `.min.*` name. Exclude them with `ZAGWARE_EXCLUDE_PATHS` if they add noise.
@@ -400,13 +437,26 @@ fully qualified. A type the file declares itself (a project class called `MD5`) 
 | Post-quantum (.NET 10) | `MLKem`, `MLDsa`, `SlhDsa` `.GenerateKey(…)` / `.Import*(…)` | Parameter set |
 | TLS | `SslProtocols.Ssl2/Ssl3/Tls/Tls11/Tls12/Tls13`, `SecurityProtocolType.*` wherever referenced (each flag of an `\|` combination) | Version |
 | Digest names | `HashAlgorithmName.MD5`/`SHA1`… passed to `SignData`, `VerifyData`…; `IncrementalHash.CreateHash`/`CreateHMAC`, `CryptographicOperations.HashData`/`HmacData`, `HKDF.*` | Digest |
+| Signatures | `RSASignaturePadding.Pkcs1`/`.Pss` passed to a call (an RSA signature with its padding: `RSA-PKCS1V15`, `RSA-PSS`); `SignData`/`VerifyData`/`SignHash`/`VerifyHash` on an `RSA`, `DSA` or `ECDsa` key whose type the same file shows: a field, property, parameter or local of that type, a cast `((ECDsa)k)`, `cert.GetECDsaPrivateKey()` (in place or through `var`), or a member inherited from a single key-typed generic base (`class X : CertificateAlgorithm<ECDsa>`) | Key family; padding from the padding argument (`RSACryptoServiceProvider`: PKCS#1 v1.5, see below) |
 | Algorithms by name | `CryptoConfig.CreateFromName("…")`, `HashAlgorithm.Create("…")`, `SymmetricAlgorithm.Create("…")`, `HMAC.Create("…")`, legacy `SetHashAlgorithm("SHA1")` | The literal name |
 | JWT | `SecurityAlgorithms.*` (signing and encryption credentials), `ValidAlgorithms` containing `"none"` | Algorithm |
 | BouncyCastle .NET | Digests, engines (mode from a wrapper such as `GcmBlockCipher`), signers, generators, PQC, `HMac`, KDFs; `CipherUtilities.GetCipher("…")` and `SignerUtilities.GetSigner("…")` names | As in the JVM detector |
 
+**Assumed defaults.** `RSACryptoServiceProvider()` without a size: 1024-bit (likewise `DSACryptoServiceProvider()`). `Rfc2898DeriveBytes` and `PasswordDeriveBytes` without a digest: SHA-1. A `SymmetricAlgorithm` with no mode set: CBC. `SignData`/`VerifyData`/`SignHash`/`VerifyHash` on a key proven to be `RSACryptoServiceProvider` (declared, or cast as `((RSACryptoServiceProvider)k)`): PKCS#1 v1.5, the only signature padding that class supports. A plain `RSA` key without a padding argument gets no padding.
+
+**Non-security hashing.** An MD5 or SHA-1 digest from `MD5.Create()`/`SHA1.Create()`, `.HashData()`,
+`new *CryptoServiceProvider()` or `IncrementalHash.CreateHash(HashAlgorithmName.MD5)` is marked
+likely non-security (shown at INFO) when its value only reaches cache-key, ETag, checksum or dedupe
+sinks (`response.ETag = …`, `_cache.Set(key, …)`, `string GetCacheKey(…) => …`), following
+`ComputeHash`, `Convert.ToHexString`/`ToBase64String` and local names, with the credential veto
+([classification.md](classification.md#non-security-hashing-heuristic)). An MD5 turned into a
+`Guid` identifier or file name is not a sink and keeps its severity.
+
 **Not covered.** Algorithm names that are not literals, the OAEP digest, `SymmetricAlgorithm`
 variables whose concrete type is not visible, and `X509Certificate2` loading (certificates are
-theia's).
+theia's). A `SignData` on a receiver whose type is not in the file (a property of another object,
+a method's return value, a type declared in another file) is not reported unless an
+`RSASignaturePadding` argument proves RSA; the key size at a sign call is not visible.
 
 ---
 
@@ -416,7 +466,9 @@ theia's).
 `r#"…"#`, byte strings, char literals versus lifetimes, number suffixes). Paths resolve through
 `use` trees (nested braces, `self`, `as`, globs), `extern crate … as`, and crate names written in
 place, with crate-name hyphens as underscores (`md-5` → `md5`). A `reexports` map rewrites
-re-exported paths (`aws_lc_rs` → `ring`, rustls provider modules, `aes_gcm::aes` → `aes`). Local
+re-exported paths (`aws_lc_rs` → `ring`, rustls provider modules both built in
+(`rustls::crypto::ring::…`) and as the `rustls-ring` / `rustls-aws-lc-rs` crates, so
+`use rustls_aws_lc_rs as provider; provider::cipher_suite::…` resolves, `aes_gcm::aes` → `aes`). Local
 `struct`/`enum`/`type`/`mod` names shadow glob imports; `crate::`, `self::` and `super::` paths
 never match. `target/` is not special: exclude it with `ZAGWARE_EXCLUDE_PATHS` if it is committed.
 
@@ -424,8 +476,8 @@ never match. `target/` is not special: exclude it with `ZAGWARE_EXCLUDE_PATHS` i
 
 | Crate | Detected | Values read |
 |---|---|---|
-| `ring` (and `aws-lc-rs`) | `digest::*` (incl. `SHA1_FOR_LEGACY_USE_ONLY`), `hmac::*`, `aead::*`, `agreement::*`, `signature::*`, `pbkdf2::*`, `hkdf::*`, `rand::SystemRandom` | From the constant; `RSA_PKCS1_<min>_8192_*` reports the minimum modulus |
-| `rustls` | `version::TLS12`/`TLS13` only as arguments of `with_protocol_versions` / `builder_with_protocol_versions` (directly, or through a local `const`, `static` or `let` slice passed whole), cipher suites, key-exchange groups incl. `X25519MLKEM768` | Version, group |
+| `ring` (and `aws-lc-rs`) | `digest::*` (incl. `SHA1_FOR_LEGACY_USE_ONLY`), `hmac::*`, `aead::*`, `agreement::*`, `signature::*`, `pbkdf2::*`, `hkdf::*`, `rand::SystemRandom`; `aws_lc_rs::kem::ML_KEM_512/768/1024` | From the constant; `RSA_PKCS1_<min>_8192_*` reports the minimum modulus |
+| `rustls` | `version::TLS12`/`TLS13` only as arguments of `with_protocol_versions` / `builder_with_protocol_versions` (directly, or through a local `const`, `static` or `let` slice passed whole), cipher suites, key-exchange groups incl. `X25519MLKEM768` and `MLKEM768`/`MLKEM1024`, and the post-quantum `NamedGroup` variants (`NamedGroup::X25519MLKEM768`, `secp256r1MLKEM768`, `MLKEM768`…) | Version, group |
 | RustCrypto | `md5`/`md-5`, `sha1`, `sha2`, `sha3` (`Keccak*` as Keccak), `tiny-keccak`, `blake2`, `ripemd`, `hmac`, `aes`, `aes-gcm`, `chacha20poly1305`, `des`, `rc4`, `blowfish`, `ecb`/`cbc`/`ctr`/`cfb`/`ofb` wrappers, `rsa`, `p256`/`p384`/`p521`/`k256`, `ed25519-dalek`, `x25519-dalek`, `pbkdf2`, `argon2`, `scrypt`, `bcrypt`, `ml-kem`, `ml-dsa` | Generic arguments carry the algorithm (`Hmac<Sha1>`, `ecb::Encryptor<Aes128>`, `pbkdf2_hmac::<Sha256>`); RSA bits from literals or `const` |
 | `openssl` | `MessageDigest::md5()`…, `symm::Cipher::des_ede3_cbc()`…, `Rsa::generate(bits)`, `SslVersion::*` in `set_min_proto_version`/`set_max_proto_version` | Bits, version |
 | `native-tls` | `Protocol::*` in `min_protocol_version`/`max_protocol_version` | Version |
@@ -433,9 +485,12 @@ never match. `target/` is not special: exclude it with `ZAGWARE_EXCLUDE_PATHS` i
 | Random | `rand::rngs::OsRng`, `thread_rng`/`rng`, `getrandom` (CSPRNG) | — |
 
 **Not covered.** Camellia, SM4, ChaCha8/12, BLAKE3 and other algorithms outside the vocabulary;
-openssl cipher-list strings; traits and generic parameters (`D: Digest`); macro expansion; re-exports
-through the project's own modules (`use crate::prelude::*`); the `boring`, `sodiumoxide`, `orion` and
-`mbedtls` crates' APIs (they are in the [dependency inventory](#dependencies-zagwaredeps) instead).
+openssl cipher-list strings; traits and generic parameters (`D: Digest`); macro expansion (a provider
+module generated by a macro); re-exports through the project's own modules (`use crate::prelude::*`,
+`use super::provider`); rustls's own definitions of `TLS12`/`TLS13` and of its groups and suites
+inside the provider crates (crate-local paths); classical `NamedGroup` variants (wire-codec values);
+the `boring`, `sodiumoxide`, `orion` and `mbedtls` crates' APIs (they are in the
+[dependency inventory](#dependencies-zagwaredeps) instead).
 
 ---
 
@@ -466,15 +521,23 @@ A name must be called to count: a declaration (`int MD5(…);`), a member access
 
 | Library | Detected | Values read |
 |---|---|---|
-| OpenSSL | EVP digests and ciphers by function (`EVP_md5()`, `EVP_des_ede3_cbc()`, `EVP_aes_128_ecb()`…, table- and pattern-driven) and by name (`EVP_get_digestbyname`, `EVP_get_cipherbyname`, `EVP_MD_fetch`, `EVP_CIPHER_fetch`); legacy `MD5()`, `SHA1()`, `DES_*`, `RC4_*`, `BF_*`; `RSA_generate_key(_ex)`, `EVP_PKEY_CTX_set_rsa_keygen_bits`, `EVP_RSA_gen`, `EVP_PKEY_Q_keygen`; `EC_KEY_new_by_curve_name(NID_…)`, `EVP_EC_gen`; `DH_generate_parameters_ex`; Ed25519/X25519 key ids; ML-KEM/ML-DSA by name (OpenSSL 3.5); `PKCS5_PBKDF2_HMAC`, `HMAC(EVP_…)`; `RAND_bytes` | Bits, NID or curve name, the `EVP_MD` argument |
+| OpenSSL | EVP digests and ciphers by function (`EVP_md5()`, `EVP_des_ede3_cbc()`, `EVP_aes_128_ecb()`…, table- and pattern-driven) and by name (`EVP_get_digestbyname`, `EVP_get_cipherbyname`, `EVP_MD_fetch`, `EVP_CIPHER_fetch`); legacy `MD5()`, `SHA1()`, `DES_*`, `RC4_*`, `BF_*`; `RSA_generate_key(_ex)`, `EVP_PKEY_CTX_set_rsa_keygen_bits`, `EVP_RSA_gen`, `EVP_PKEY_Q_keygen`; `EC_KEY_new_by_curve_name(NID_…)`, `EVP_EC_gen`; `DH_generate_parameters_ex`; Ed25519/X25519 key ids; ML-KEM/ML-DSA by name (OpenSSL 3.5); `PKCS5_PBKDF2_HMAC`, `HMAC(EVP_…)`; `RAND_bytes`; key agreement: `ECDH_compute_key`, and `EVP_PKEY_derive` with the file's one key-agreement family (ECDH, DH, X25519 or X448) | Bits, NID or curve name, the `EVP_MD` argument |
 | OpenSSL TLS | `SSLv3_method`, `TLSv1_method`… (and client/server variants), `SSL_CTX_set_min/max_proto_version` with `TLS1_VERSION`…, `SSL_CTX_set1_groups_list("X25519MLKEM768:…")`, RC4/3DES/NULL/EXPORT tokens in `SSL_CTX_set_cipher_list` | Version, groups |
 | libsodium | `crypto_secretbox_*`, `crypto_box_*`, `crypto_sign_*`, AEADs, `crypto_pwhash*`, `crypto_generichash*`, `crypto_hash_sha*`, `crypto_auth*`, `crypto_kx_*`, `crypto_kdf_hkdf_*`, `crypto_stream*`, `randombytes_*` | From the function |
 | Mbed TLS | Digest and cipher modules, `mbedtls_md_info_from_type`/`_string`, `mbedtls_cipher_info_from_type`, HMAC, HKDF, PBKDF2, `mbedtls_rsa_gen_key`, EC keys and ECDH by curve, `mbedtls_ssl_conf_min/max_tls_version` (3.x) and `_version` (2.x), DRBGs | Bits, curve, mode, version |
 | Windows CNG, CryptoAPI | `BCryptOpenAlgorithmProvider(…, BCRYPT_*_ALGORITHM, …)`, `CryptCreateHash`/`CryptGenKey`/`CryptDeriveKey(…, CALG_*, …)`, `BCryptGenRandom`, `CryptGenRandom` | The algorithm constant |
 | Apple CommonCrypto, Security | `CC_MD5`/`CC_SHA1`…, `CCCrypt`/`CCCryptorCreate*`, `CCKeyDerivationPBKDF`, `CCHmac`, `SecRandomCopyBytes`, `CCRandomGenerateBytes` | Algorithm, mode, PRF |
 
+**EC keys: ECDSA or ECDH.** An EC key (`EC_KEY_new_by_curve_name`, `EC_GROUP_new_by_curve_name`,
+`EVP_EC_gen`, an `"EC"` / `EVP_PKEY_EC` key type, Mbed TLS EC keys) is reported as ECDSA, unless it is
+used for key agreement: a key-agreement call (`SSL_CTX_set_tmp_ecdh`, `EVP_PKEY_derive`,
+`ECDH_compute_key`, `mbedtls_ecdh_compute_shared`…) in the same function, or anywhere in a file
+that makes no signature call (`X509_sign`, `EVP_DigestSign*`, `EVP_PKEY_sign`, `ECDSA_sign`…). Then
+it is ECDH.
+
 **Not covered.** Algorithms chosen through function pointers or tables built at run time, macros
-that expand to crypto calls, and conditional compilation.
+that expand to crypto calls, conditional compilation, and values defined in another file (a
+default curve `#define`d in a project header).
 
 ---
 
@@ -486,7 +549,18 @@ heredocs are templates; nowdocs and single-quoted strings are literals. Global f
 case-insensitively, with or without a leading `\`, through `use function` aliases and from inside a
 namespace, unless the same file declares a function of that name. Classes resolve through `use`
 (grouped and aliased) and the current namespace. A `$variable` assigned once in the file to a
-literal counts as that literal, unless the file uses `$$`, `extract()` or `parse_str()`.
+literal counts as that literal, unless the file uses `$$`, `extract()` or `parse_str()`. A
+WordPress `$x = apply_filters('hook', DEFAULT)` counts as `DEFAULT`, unless the file defines its own
+`apply_filters`.
+
+**Algorithm tables.** A class property or constant declared once as an array literal and never
+written (`static::$supported_algs = ['RS256' => ['openssl', 'SHA256'], …]`) is followed when a
+function reads a row into a variable (`list($function, $algorithm) = static::$supported_algs[$alg]`)
+and passes it to a crypto call. Inside a `switch` on a sibling of that `list(…)` (`case 'openssl':`),
+only the rows with that value reach the call. The digest is reported from the row values; for
+`openssl_sign`/`openssl_verify`, the rows' JWS keys (`RS256`, `ES384`…) also name the signature
+algorithm (ZCB-PHP-0058). A `crypt()` salt built by a same-file helper that starts from a literal
+(`$out = '$2a$'; … return $out;`) counts as that prefix.
 
 **Coverage.**
 
@@ -498,7 +572,13 @@ literal counts as that literal, unless the file uses `$$`, `extract()` or `parse
 | Legacy | `mcrypt_*` with `MCRYPT_DES`/`3DES`/`RIJNDAEL_128` and `MCRYPT_MODE_*` | Cipher and mode |
 | libsodium | `sodium_crypto_secretbox`/`box`/`sign`/`aead_*`/`pwhash`/`generichash`… | From the function |
 | TLS | `'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_0_CLIENT`…, `stream_socket_enable_crypto`, `CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_0`…, version-pinned transports (`tlsv1.0://`) | Version |
-| Libraries | firebase/php-jwt (`JWT::encode`/`decode`, `Key`), lcobucci/jwt signers and `forUnsecuredSigner` (JWT-none), phpseclib3 (`RSA::createKey`, `DES`, `TripleDES`, `AES`, `EC`, `DSA`, `DH`, `Hash`), Defuse php-encryption | Bits, mode, algorithm |
+| Libraries | firebase/php-jwt (`JWT::encode`/`decode`, `Key`), lcobucci/jwt signers and `forUnsecuredSigner` (JWT-none), phpseclib3 (`RSA::createKey`, `DES`, `TripleDES`, `AES`, `EC`, `DSA`, `DH`, `Hash`, `RSA::SIGNATURE_PSS`/`SIGNATURE_PKCS1`), Defuse php-encryption | Bits, mode, algorithm. JWS `RS*` is RSA-PKCS1V15 and `PS*` RSA-PSS |
+| Laravel | `'cipher' => 'AES-256-CBC'` in the array `config/app.php` returns, next to `'key'` | The OpenSSL cipher name |
+
+**Non-security hashing.** An `md5`, `sha1`, `md5_file`, `sha1_file`, `hash`, `hash_file`,
+`hash_init` or `openssl_digest` MD5/SHA-1 digest used only as a cache key, ETag, checksum or dedupe
+key (including as an argument of a sink-named function such as `wp_cache_get`) is marked as likely
+non-security use (see [classification.md](classification.md#non-security-hashing-heuristic)).
 
 **Assumed defaults.** `openssl_sign`/`openssl_verify`/`openssl_pbkdf2` without a digest: SHA-1.
 `openssl_pkey_new` without a type: RSA (size unknown: it comes from the runtime `openssl.cnf`).
@@ -519,24 +599,32 @@ nothing); phpseclib 1/2; object properties and other classes' constants as value
 (`:TLSv1` reads as a value) and regex literals. Constant paths match only from their root
 (`OpenSSL::Cipher`, `::Digest::MD5`); `MyDigest::MD5` never does. No `require` is needed (Rails
 autoloads). Same-file aliases (`C = OpenSSL::Cipher`), `include OpenSSL` and constants assigned
-once to a literal are followed. Calls without parentheses work.
+once to a literal are followed. Calls without parentheses work. A key's type is proven within the
+file by `key.is_a?(OpenSSL::PKey::RSA)` (also `kind_of?`/`instance_of?`) or `key = OpenSSL::PKey::RSA.new(...)`;
+a name proven to be two types is left alone.
 
 **Coverage.**
 
 | Area | Detected | Values read |
 |---|---|---|
-| Digests | `Digest::MD5`/`SHA1`/`SHA256`/`SHA384`/`SHA512`/`RMD160`, `Digest::SHA2.new(bits)`, `OpenSSL::Digest::*`, `OpenSSL::Digest.new('SHA1')` | Name, bits |
+| Digests | `Digest::MD5`/`SHA1`/`SHA256`/`SHA384`/`SHA512`/`RMD160`, `Digest::SHA2.new(bits)`, `OpenSSL::Digest::*`, `OpenSSL::Digest.new('SHA1')`; a digest class passed whole as a parenthesised argument or keyword value (`register(OpenSSL::Digest::SHA256)`), never to a type check. Next to a JWS alg literal naming an HMAC (ruby-jwt's `new('HS256', OpenSSL::Digest::SHA256)`) it is HMAC with that digest | Name, bits |
 | HMAC, ciphers | `OpenSSL::HMAC.digest`/`hexdigest`/`new`; `OpenSSL::Cipher.new('des-ede3-cbc')` (OpenSSL names), `OpenSSL::Cipher::AES`/`AES128`…/`DES`/`BF`/`CAST5`/`RC2`/`RC4` classes (the name is rebuilt as the gem does: `DES.new(:EDE3)` is 3DES ECB) | Name, bits, mode |
-| Public keys | `OpenSSL::PKey::RSA`/`DSA`/`DH` `.new(bits)`/`.generate(bits)`, `PKey::EC.generate('prime256v1')`, `EC::Group`, `PKey.generate_key('ED25519')` | Bits, curve |
-| KDFs, random | `OpenSSL::PKCS5.pbkdf2_hmac`, `OpenSSL::KDF.pbkdf2_hmac`/`hkdf`/`scrypt`; `SecureRandom.*`, `OpenSSL::Random`, `RbNaCl::Random` | Digest name |
-| Gems | bcrypt (`BCrypt::Password.create`, Rails `has_secure_password`), RbNaCl (boxes, signing keys, AEADs, password hashing), scrypt, argon2, ed25519, x25519 | — |
+| Public keys | `OpenSSL::PKey::RSA`/`DSA`/`DH` `.new(bits)`/`.generate(bits)`, `PKey::EC.generate('prime256v1')`, `EC::Group`, `PKey.generate_key('ED25519')`; `sign`/`verify` with an `OpenSSL::Digest` (or a digest name) on a key proven to be RSA, EC or DSA (an RSA, ECDSA or DSA signature); `sign_pss`/`verify_pss` with `salt_length:` and `mgf1_hash:` (RSA-PSS) | Bits, curve |
+| KDFs, random | `OpenSSL::PKCS5.pbkdf2_hmac`, `OpenSSL::KDF.pbkdf2_hmac`/`hkdf`/`scrypt`; `SecureRandom.*`, `OpenSSL::Random`, `RbNaCl::Random`, `ROTP::Base32.random` | Digest name |
+| Gems | bcrypt (`BCrypt::Password.create`, Rails `has_secure_password`), RbNaCl (boxes, signing keys, AEADs, password hashing), scrypt, argon2, ed25519, x25519, ROTP (`ROTP::TOTP`/`HOTP.new`: HMAC-SHA-1 unless `digest:` names another) | `digest:` |
 | JWT | `JWT.encode` (default HS256), `JWT.decode` with `algorithm:` / `algorithms:` | Algorithm, including `none` |
 | TLS | `ssl_version =`, `min_version =`, `max_version =` on any receiver, the same as hash keys (`Net::HTTP.start(…, ssl_version: :TLSv1)`), `SSLContext.new(:TLSv1)`; only in files using OpenSSL or an HTTP client | Version |
 | Rails | `MessageEncryptor` `cipher:`, `MessageVerifier` `digest:` (SHA1 by default), `KeyGenerator` `hash_digest_class:`, `config.active_support.hash_digest_class =` (a hash) and `key_generator_hash_digest_class =` (PBKDF2 with that digest) | Cipher, digest |
 
+**Assumed defaults.** `ROTP::TOTP`/`HOTP` without `digest:`: SHA-1. RSA `sign`/`verify` without an
+options argument: PKCS#1 v1.5 padding (OpenSSL's RSA default), reported as RSA-PKCS1V15; with
+options (`rsa_padding_mode:`) the padding is not read and the signature is plain RSA.
+
 **Not covered.** `JWT.decode(t, nil, false)` (reading a token's header without verification is a
 common, legitimate pattern), generic `version:` keys, `OP_NO_TLSv1` option flags, IDEA/RC5/Camellia,
-`OpenSSL::PKey.read`, and following a cipher object through later method calls.
+`OpenSSL::PKey.read`, following a cipher object through later method calls, `sign`/`verify` on a
+key whose type the file does not prove (a parameter checked elsewhere), the value of
+`rsa_padding_mode:`, and digest classes in a hash or array literal outside a call.
 
 ---
 
@@ -544,7 +632,11 @@ common, legitimate pattern), generic `version:` keys, `OP_NO_TLSv1` option flags
 
 **How it reads files.** Terraform (`*.tf` with `lex_hcl`, `*.tf.json`), CloudFormation (YAML and
 JSON, recognised by `AWSTemplateFormatVersion` or `Type: AWS::…` resources) and ARM templates
-(including nested child resources) are read into one document tree (`iac_tree`). No YAML library is
+(nested child resources; resources inside the inline `properties.template` of
+`Microsoft.Resources/deployments`, recursively up to a fixed depth; `languageVersion` 2.0 templates
+whose `resources` is an object keyed by symbolic name, skipping `existing` references) are read into
+one document tree (`iac_tree`). ARM resource types match case-insensitively (`Microsoft.Cache/Redis`).
+No YAML library is
 used: the YAML reader covers the subset CloudFormation templates use. Only **literal** attribute
 values count: `${var.x}`, `!Ref`, `!Sub`, `{"Ref": …}`, heredocs, anchors and tags never do, and no
 default is assumed under a block that is itself non-literal (`ViewerCertificate: !If […]`).
@@ -558,7 +650,8 @@ Terraform `dynamic` blocks count. Evidence is `<resource type>.<attribute path>`
 | AWS ACM, Private CA | `key_algorithm` / `KeyAlgorithm`, Private CA key and signing algorithms | RSA size, EC curve, digest |
 | AWS load balancers | `aws_lb_listener`/`aws_alb_listener` `ssl_policy`, `AWS::ElasticLoadBalancingV2::Listener` `SslPolicy`, Classic ELB policies | The policy's **minimum** TLS version (49 policies); PQ policies also add their hybrid groups (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) |
 | AWS CloudFront, API Gateway, OpenSearch | `minimum_protocol_version`, origin protocols, `security_policy`, `tls_security_policy` | TLS version |
-| Azure | Key Vault and Managed HSM keys (`key_type`, `key_size`, `curve`), `min_tls_version`/`minimum_tls_version` on storage, app services, SQL, Redis, PostgreSQL/MySQL, Cosmos DB, Application Gateway SSL policies | RSA size, curve, TLS version |
+| Azure | Key Vault and Managed HSM keys (`key_type`, `key_size`, `curve`), `min_tls_version`/`minimum_tls_version` on storage, app services, SQL, Redis, PostgreSQL/MySQL, Cosmos DB, Application Gateway SSL policies, Front Door custom domains (Terraform `azurerm_cdn_frontdoor_custom_domain`, ARM `Microsoft.Cdn/profiles/customDomains` `tlsSettings.minimumTlsVersion`, classic `Microsoft.Network/frontDoors/frontendEndpoints/customHttpsConfiguration` `minimumTlsVersion`) | RSA size, curve, TLS version; MySQL/PostgreSQL single server `TLSEnforcementDisabled` → TLS 1.0 (no minimum enforced) |
+| Terraform `hashicorp/tls` | `tls_private_key` `algorithm` with `rsa_bits` / `ecdsa_curve` | A private key (`related-crypto-material`, `private-key`): RSA size, ECDSA curve, Ed25519 |
 | GCP | `google_kms_crypto_key` `version_template.algorithm` (family, size or curve, plus the digest when the name carries one), `google_compute_ssl_policy` `min_tls_version`, Private CA keys | As named |
 
 **Assumed defaults** (only when the attribute is absent; a non-literal value assumes nothing):
@@ -572,12 +665,17 @@ Terraform `dynamic` blocks count. Evidence is `<resource type>.<attribute path>`
 | `google_kms_crypto_key` for encryption | `GOOGLE_SYMMETRIC_ENCRYPTION` (AES-256-GCM) |
 | `google_compute_ssl_policy` | `TLS_1_0` |
 | Azure EC key without a curve | P-256 |
+| `tls_private_key` without `rsa_bits` / `ecdsa_curve` | RSA 2048 / ECDSA P-224 (the provider defaults) |
 
 **Not covered.** Bicep (it needs its own parser), Terraform modules (a `module` block's inputs are
 not followed into the module, so `terraform-aws-modules/alb` creates listeners this detector never
 sees), Helm charts and Kubernetes manifests (ingress TLS annotations), SM2 and other algorithms
 outside the vocabulary, OAEP digests, cipher-suite lists, RDS CA identifiers, and CloudFront's
 built-in post-quantum key exchange (offered on every policy, so it is not a configuration choice).
+Linked deployments (`templateLink`) and templates over the 1 MiB file limit (`finops-hub`) are not
+read. SSL enforcement switched off (`ssl_enforcement_enabled = false`, `sslEnforcement: Disabled`)
+means unencrypted connections are accepted: that is a configuration finding, not a cryptographic
+asset, so only the TLS part (`TLSEnforcementDisabled` → TLS 1.0) is inventoried.
 KICS still reports the misconfigurations; this detector puts the same choices into the
 cryptography inventory.
 

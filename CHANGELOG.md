@@ -10,6 +10,83 @@ Versions are published as container tags — see the
 
 ## [Unreleased]
 
+## [3.10.0] — unreleased
+
+CBOM accuracy on real code, measured on the 27-repository corpus in
+[docs/cbom/validation.md](docs/cbom/validation.md):
+
+| | 3.9.1 | 3.10.0 |
+|---|---:|---:|
+| Correct assets | 1,282 | 1,464 |
+| False positives | 4 | 1 |
+| Known misses | 47 | 20 |
+| Not security-relevant, still shown above INFO | 85 | 68 |
+
+CBOM is still an opt-in beta (`ZAGWARE_CBOM_ENABLED`). With it unset, nothing changes. No new file
+formats or languages; values are still never followed across files.
+
+### Changed
+
+- **RSA signatures carry their padding.** When the code shows it, an RSA signature is reported as
+  RSA-PKCS1V15 or RSA-PSS instead of plain RSA.
+  - Sources: Python `padding.PKCS1v15()`/`padding.PSS()`; Go `SignPKCS1v15`/`SignPSS`; Java
+    `SHA256withRSA` (PKCS#1 v1.5) and `RSASSA-PSS`/`withRSA/PSS`; WebCrypto `RSASSA-PKCS1-v1_5`
+    and `RSA-PSS`; C# `RSASignaturePadding`; Ruby `sign_pss` and `sign` with a digest; JWS `RS*`
+    and `PS*` names; phpseclib `RSA::SIGNATURE_PSS`.
+  - Classification is unchanged, but the asset id changes, so an existing suppression of such an
+    RSA asset stops matching and the finding shows as new once.
+- **C: an EC key used for key agreement is ECDH, not ECDSA.** This applies when the file uses the
+  key with `SSL_CTX_set_tmp_ecdh`, `EVP_PKEY_derive*`, `ECDH_compute_key` or the mbedtls ECDH
+  calls. Same classification, new asset id.
+- **WordPress's `$x = apply_filters('hook', DEFAULT)`** counts as `DEFAULT`, unless the file
+  defines its own `apply_filters`.
+
+### Added
+
+- **Non-security hashing heuristic for PHP, JavaScript/TypeScript, Java/Kotlin and C#.** One shared
+  implementation (`zagware_cbom/clike_context.py`) with the Python and Go semantics. A digest
+  passed to a function named for a sink (`wp_cache_get($key)`) is a sink use, and Kotlin and C#
+  expression-bodied members count as returns. WordPress noise above INFO: 70 → 54.
+- **Same-file values that are not literals at the call:**
+  - Python module, class and function constants, and `ClassName.X`;
+  - Java `static final` constants and `+` concatenations (`"HmacSHA" + BITS`), and JCA names
+    handed to the project's own constructors (ZCB-JV-0026);
+  - JavaScript `let`s filled by a `switch`, functions returning algorithm objects, object tables
+    indexed by the algorithm, ternaries, and WebCrypto algorithm objects written outside a call
+    (ZCB-JS-0040/0041);
+  - PHP algorithm tables read row by row, with `switch` arms (php-jwt `$supported_algs`), and
+    `crypt()` salts built by a same-file helper.
+- **References rather than calls:**
+  - Python `hashes.SHA256` classes and EC curve classes passed as values, and the cipher and AEAD
+    classes in a dict table (paramiko);
+  - Go `crypto.SHA256` constants in struct and call arguments, and `crypto/mlkem` key types;
+  - Ruby digest classes passed as values.
+- **Key agreement:** WebCrypto `deriveBits`/`deriveKey` with a `public` member, C
+  `EVP_PKEY_derive` and `ECDH_compute_key`, and `hpke.DHKEM(curve)`.
+- **Libraries and settings:**
+  - Go: `filippo.io/hpke`.
+  - Rust: `aws_lc_rs::kem` ML-KEM, the post-quantum rustls `NamedGroup`s, and rustls provider
+    aliases (`use rustls_aws_lc_rs as provider`).
+  - Ruby: ROTP (HMAC-SHA-1 TOTP/HOTP).
+  - PHP: Laravel's `cipher` in `config/app.php`, and phpseclib `RSA::SIGNATURE_PSS`/`PKCS1`.
+  - JavaScript: Node `createPrivateKey`/`createPublicKey` with `type: 'pkcs1'`/`'sec1'`.
+- **C#:** `SignData`/`VerifyData`/`SignHash`/`VerifyHash` on a key whose type the file shows,
+  and `RSASignaturePadding`.
+- **IaC:**
+  - ARM resources nested in `Microsoft.Resources/deployments` and `languageVersion` 2.0 templates;
+    ARM resource types now match regardless of case;
+  - Front Door `minimumTlsVersion`;
+  - Terraform `tls_private_key` (ZCB-IAC-0021);
+  - MySQL/PostgreSQL `TLSEnforcementDisabled` as TLS 1.0 (ZCB-IAC-0022).
+- **The real-world harness** reports how many not-security-relevant assets are still shown above
+  INFO.
+
+### Fixed
+
+- **Ruby:** `def self./(…)` (an operator method) no longer starts a regex that hid the rest of the
+  file.
+- Docs: the summary table's rule counts and library count.
+
 ## [3.9.1] — 2026-12-04
 
 The first published release since 3.5.0. It ships the CBOM engine (3.6.0 to 3.9.0, which were

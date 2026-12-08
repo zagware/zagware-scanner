@@ -130,6 +130,10 @@ def evaluate(findings: list[dict], labels: dict) -> dict:
         else:
             unlabelled.append(key)
     severities = Counter((f.get("severity") or "inventory").lower() for f in findings)
+    # tp-nonsecurity assets the context heuristic did not lower: still shown above INFO.
+    loud = {asset_key(f) for f in findings
+            if (f.get("severity") or "info").lower() != "info"
+            and assets.get(asset_key(f), {}).get("label") == "tp-nonsecurity"}
     missing = [k for k in labels.get("must_find", []) if k not in reported]
     vanished = sorted(k for k, v in assets.items()
                       if v.get("label") == "tp" and k not in reported and k not in missing)
@@ -142,13 +146,14 @@ def evaluate(findings: list[dict], labels: dict) -> dict:
         "labelled": labelled,
         "unlabelled": unlabelled, "fps": fps,
         "missing_must_find": missing, "vanished_tp": vanished,
+        "noise_above_info": len(loud),
     }
 
 
 def totals(results: list[dict]) -> dict:
     t = Counter()
     for r in results:
-        for k in ("assets", "findings", "tp", "tp-nonsecurity", "fp", "labelled"):
+        for k in ("assets", "findings", "tp", "tp-nonsecurity", "fp", "labelled", "noise_above_info"):
             t[k] += r[k]
         t["unlabelled"] += len(r["unlabelled"])
         t["missing_must_find"] += len(r["missing_must_find"])
@@ -195,11 +200,13 @@ def _pct(a: int, b: int) -> str:
 
 
 def print_report(results: list[dict], tot: dict) -> None:
-    hdr = f"{'repo':<22}{'assets':>7}{'find':>6}{'tp':>5}{'tpns':>5}{'fp':>4}{'unl':>5}{'miss':>5}{'prec':>8}{'noise':>7}{'secs':>8}"
+    hdr = (f"{'repo':<22}{'assets':>7}{'find':>6}{'tp':>5}{'tpns':>5}{'ns>i':>5}{'fp':>4}{'unl':>5}{'miss':>5}"
+           f"{'prec':>8}{'noise':>7}{'secs':>8}")
     print(hdr)
     print("-" * len(hdr))
     for r in results:
         print(f"{r['repo']:<22}{r['assets']:>7}{r['findings']:>6}{r['tp']:>5}{r['tp-nonsecurity']:>5}"
+              f"{r['noise_above_info']:>5}"
               f"{r['fp']:>4}{len(r['unlabelled']):>5}{len(r['missing_must_find']):>5}"
               f"{_pct(r['tp'] + r['tp-nonsecurity'], r['labelled']):>8}"
               f"{_pct(r['tp-nonsecurity'], r['labelled']):>7}{r['seconds']:>8.1f}")
@@ -222,7 +229,8 @@ def print_report(results: list[dict], tot: dict) -> None:
     print("-" * len(hdr))
     print(f"total: assets={tot['assets']} findings={tot['findings']} tp={tot['tp']} "
           f"tp-nonsecurity={tot['tp-nonsecurity']} fp={tot['fp']} unlabelled={tot['unlabelled']} "
-          f"precision={tot['precision']:.2%} fp_rate={tot['fp_rate']:.2%} noise={tot['noise_rate']:.2%}")
+          f"precision={tot['precision']:.2%} fp_rate={tot['fp_rate']:.2%} noise={tot['noise_rate']:.2%} "
+          f"noise_above_info={tot['noise_above_info']}")
 
 
 def main(argv: list[str] | None = None) -> int:

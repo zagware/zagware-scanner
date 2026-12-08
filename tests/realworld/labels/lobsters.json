@@ -13,9 +13,17 @@
     "app/controllers/settings_controller.rb|algorithm|CSPRNG": {
       "label": "tp"
     },
+    "app/controllers/settings_controller.rb|algorithm|HMAC-SHA-1": {
+      "label": "tp",
+      "note": "ROTP::TOTP.new(session[:totp_secret]) for two-factor setup (:102): TOTP is HMAC-SHA-1"
+    },
     "app/models/comment_redirect_cache.rb|algorithm|CSPRNG": {
       "label": "tp-nonsecurity",
       "note": "SecureRandom.hex(8) names a temporary file"
+    },
+    "app/models/user.rb|algorithm|HMAC-SHA-1": {
+      "label": "tp",
+      "note": "authenticate_totp: ROTP::TOTP.new(totp_secret).verify (:250)"
     },
     "app/models/user.rb|algorithm|MD5": {
       "label": "tp-nonsecurity",
@@ -36,19 +44,23 @@
     },
     "extras/utils.rb|algorithm|CSPRNG": {
       "label": "tp"
+    },
+    "spec/models/user_spec.rb|algorithm|CSPRNG": {
+      "label": "tp",
+      "note": "ROTP::Base32.random TOTP secret for the test user (:172)"
+    },
+    "spec/models/user_spec.rb|algorithm|HMAC-SHA-1": {
+      "label": "tp",
+      "note": "ROTP::TOTP.new(u.totp_secret) in the TOTP drift test (:174)"
     }
   },
   "must_find": [
     "app/models/user.rb|algorithm|bcrypt",
     "config/initializers/cookie_rotator.rb|algorithm|PBKDF2-SHA-1",
     "Gemfile.lock|library|bcrypt-ruby",
-    "extras/utils.rb|algorithm|CSPRNG"
+    "extras/utils.rb|algorithm|CSPRNG",
+    "app/controllers/settings_controller.rb|algorithm|HMAC-SHA-1",
+    "app/models/user.rb|algorithm|HMAC-SHA-1"
   ],
-  "known_misses": [
-    {
-      "where": "app/controllers/settings_controller.rb:102",
-      "what": "TOTP two-factor auth via ROTP::TOTP (HMAC-SHA1, RFC 6238); also app/models/user.rb:250",
-      "why": "no ruby rule for ROTP"
-    }
-  ]
+  "known_misses": []
 }

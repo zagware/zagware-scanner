@@ -67,6 +67,11 @@ def _type_flavour(rtype: str) -> str:
     return "arm" if "/" in rtype else "tf"
 
 
+def _type_key(rtype: str) -> str:
+    """Lookup key of a resource type: ARM types are case-insensitive."""
+    return rtype.lower() if _type_flavour(rtype) == "arm" else rtype
+
+
 # --------------------------------------------------------------------------
 # Rules
 # --------------------------------------------------------------------------
@@ -136,7 +141,7 @@ class _Default:
 
 
 class _Rule:
-    __slots__ = ("id", "kind", "symbols", "asset_type", "primitive", "tables", "curve_tables",
+    __slots__ = ("id", "kind", "symbols", "asset_type", "primitive", "material_type", "tables", "curve_tables",
                  "size_attrs", "names", "name_keys", "value_keys", "defaults")
 
     def __init__(self, spec: dict, tables: dict[str, _Table]) -> None:
@@ -153,6 +158,10 @@ class _Rule:
         self.primitive: str = spec.get("primitive", "")
         if self.primitive and self.primitive not in PRIMITIVES:
             raise ValueError(f"{rid}: primitive not recognised")
+        self.material_type: str = spec.get("material_type", "")
+        if self.material_type and (self.material_type not in ("private-key", "public-key")
+                                   or self.asset_type != "related-crypto-material"):
+            raise ValueError(f"{rid}: material_type is private-key or public-key, on related-crypto-material")
 
         def resolve(names: list[str]) -> list[_Table]:
             if not names or any(n not in tables for n in names):
@@ -166,8 +175,10 @@ class _Rule:
                 _check_detection(where, entry, self.asset_type, self.primitive)
                 for extra in entry.get("also", ()):
                     _check_detection(where, extra, self.asset_type, self.primitive)
-                if ("size" in entry or "absent" in entry) != (self.kind == "key"):
-                    raise ValueError(f"{where}: 'size'/'absent' are for (and required by) key rules")
+                if ("size" in entry or "absent" in entry) and self.kind != "key":
+                    raise ValueError(f"{where}: 'size'/'absent' are for key rules")
+                if "absent" in entry and "size" not in entry:
+                    raise ValueError(f"{where}: 'absent' needs 'size'")
 
         symbols = spec.get("symbols", [])
         self.symbols: dict[str, tuple[str, tuple[str, ...]]] = {}
@@ -203,6 +214,7 @@ class _Rule:
             if self.kind != "value" or symbol not in self.symbols:
                 raise ValueError(f"{rid}: a default needs a value rule and one of its symbols")
             rtype, keys = self.symbols[symbol]
+            rtype = _type_key(rtype)
             entry = _lookup(self.tables, d.get("value") or "")
             if entry is None or rtype in self.defaults:
                 raise ValueError(f"{rid}: default {d.get('value')!r} for {rtype} does not resolve or repeats")
@@ -233,7 +245,7 @@ class _Rules:
             self.by_id[rule.id] = rule
             per_type: dict[str, list[tuple[str, tuple[str, ...]]]] = {}
             for symbol, (rtype, keys) in rule.symbols.items():
-                per_type.setdefault(rtype, []).append((symbol, keys))
+                per_type.setdefault(_type_key(rtype), []).append((symbol, keys))
             for rtype, paths in per_type.items():
                 self.by_type.setdefault(rtype, []).append((rule, paths))
         flavours: dict[str, set[str]] = {"tf": set(), "cfn": set(), "arm": set()}
@@ -241,11 +253,13 @@ class _Rules:
             flavours[_type_flavour(rtype)].add(rtype)
         # A nested ARM child resource is typed relative to its parent
         # ("keys" under "Microsoft.KeyVault/vaults"), so prefilter on parents.
+        # ARM types are case-insensitive ("Microsoft.Cache/Redis").
         arm_words = {t.rsplit("/", k)[0] for t in flavours["arm"] for k in range(t.count("/"))}
         self.tf_prefilter = re.compile(
             rb"\b(?:" + b"|".join(re.escape(t.encode()) for t in sorted(flavours["tf"])) + rb")\b")
         self.doc_prefilter = re.compile(
-            b"|".join(re.escape(t.encode()) for t in sorted(flavours["cfn"] | arm_words)))
+            b"|".join(re.escape(t.encode()) for t in sorted(flavours["cfn"]))
+            + b"|(?i:" + b"|".join(re.escape(t.encode()) for t in sorted(arm_words)) + b")")
         self.version = hashlib.sha256(raw).hexdigest()[:12]
 
 
@@ -296,18 +310,49 @@ def _cfn_resources(root) -> Iterator[tuple[str, Obj]]:
                 yield rtype.value, props if props is not None else Obj({}, res.line)
 
 
-def _arm_resources(root, parent: str = "", depth: int = 0) -> Iterator[tuple[str, Obj]]:
-    """ARM ``resources: [{type, properties, resources: [...]}]``; a nested
-    child's type may be relative to its parent's."""
-    if not isinstance(root, Obj) or depth > 8:
+_ARM_DEPLOYMENT = "microsoft.resources/deployments"
+
+
+def _arm_template(template, depth: int = 0) -> Iterator[tuple[str, Obj]]:
+    """The resources of an ARM template: ``resources`` is a list, or, in a
+    ``languageVersion`` 2.0 template, an object keyed by symbolic name."""
+    if not isinstance(template, Obj):
         return
-    for res in _objs(root.fields.get("resources", ())):
+    symbolic = _literal(template, ["languageVersion"]) is not None
+    yield from _arm_resources(template, "", depth, symbolic)
+
+
+def _arm_resources(owner: Obj, parent: str, depth: int, symbolic: bool) -> Iterator[tuple[str, Obj]]:
+    """``owner.resources``: ``[{type, properties, resources: [...]}]``; a
+    nested child's type may be relative to its parent's. Types are
+    lowercased (ARM resource types are case-insensitive). The inline template
+    of a ``Microsoft.Resources/deployments`` resource (``properties.template``)
+    is a template of its own; ``existing`` resources are references, not
+    deployments."""
+    if depth > 8:
+        return
+    for res in _objs(owner.fields.get("resources", ())):
+        if symbolic and "type" not in res.fields:
+            for named in res.fields.values():
+                yield from _arm_resource(named, parent, depth, symbolic)
+        else:
+            yield from _arm_resource((res,), parent, depth, symbolic)
+
+
+def _arm_resource(nodes, parent: str, depth: int, symbolic: bool) -> Iterator[tuple[str, Obj]]:
+    for res in _objs(nodes):
         node = _literal(res, ["type"])
-        if node is None:
+        if node is None or len(node.value) > _MAX_LITERAL:
             continue
-        rtype = node.value if "/" in node.value or not parent else f"{parent}/{node.value}"
-        yield rtype, res
-        yield from _arm_resources(res, rtype, depth + 1)
+        rtype = (node.value if "/" in node.value or not parent else f"{parent}/{node.value}").lower()
+        existing = _literal(res, ["existing"])
+        if existing is None or existing.value != "true":
+            yield rtype, res
+        yield from _arm_resources(res, rtype, depth + 1, symbolic)
+        if rtype == _ARM_DEPLOYMENT:
+            for props in _objs(res.fields.get("properties", ())):
+                for template in _objs(props.fields.get("template", ())):
+                    yield from _arm_template(template, depth + 1)
 
 
 def _resources(src: str, kind: str) -> Iterator[tuple[str, Obj]]:
@@ -323,7 +368,7 @@ def _resources(src: str, kind: str) -> Iterator[tuple[str, Obj]]:
     for root in roots:
         yield from _cfn_resources(root)
         if kind == "json":
-            yield from _arm_resources(root)
+            yield from _arm_template(root)
 
 
 # --------------------------------------------------------------------------
@@ -399,8 +444,9 @@ def _key_parameter(rule: _Rule, entry: dict, parent: Obj) -> str:
 def _emit(rule: _Rule, entry: dict, line: int, symbol: str, file_path: str, out: list[dict],
           parameter: str | None = None) -> None:
     for i, d in enumerate((entry, *entry.get("also", ()))):
-        out.append({
-            "asset_type": d.get("asset_type", rule.asset_type),
+        asset_type = d.get("asset_type", rule.asset_type)
+        found = {
+            "asset_type": asset_type,
             "primitive": d.get("primitive", rule.primitive),
             "family": d["family"],
             "parameter": parameter if parameter is not None and i == 0 else d["parameter"],
@@ -411,7 +457,10 @@ def _emit(rule: _Rule, entry: dict, line: int, symbol: str, file_path: str, out:
             "rule_id": rule.id,
             "evidence": symbol,
             "detector": DETECTOR,
-        })
+        }
+        if rule.material_type and asset_type == "related-crypto-material":
+            found["material_type"] = rule.material_type
+        out.append(found)
 
 
 def _apply(rule: _Rule, rtype: str, body: Obj, paths: list[tuple[str, tuple[str, ...]]],
@@ -425,7 +474,7 @@ def _apply(rule: _Rule, rtype: str, body: Obj, paths: list[tuple[str, tuple[str,
                     continue
                 entry = _lookup(rule.tables, node.value)
                 if entry is not None:
-                    param = _key_parameter(rule, entry, parent) if rule.kind == "key" else None
+                    param = _key_parameter(rule, entry, parent) if "size" in entry else None
                     _emit(rule, entry, node.line, symbol, file_path, out, param)
                 continue
             if not isinstance(node, Obj):

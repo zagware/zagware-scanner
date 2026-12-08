@@ -9,6 +9,10 @@
     "rustls::crypto::aws_lc_rs::cipher_suite": "rustls::cipher_suite",
     "rustls::crypto::ring::kx_group": "rustls::kx_group",
     "rustls::crypto::aws_lc_rs::kx_group": "rustls::kx_group",
+    "rustls_aws_lc_rs::cipher_suite": "rustls::cipher_suite",
+    "rustls_aws_lc_rs::kx_group": "rustls::kx_group",
+    "rustls_ring::cipher_suite": "rustls::cipher_suite",
+    "rustls_ring::kx_group": "rustls::kx_group",
     "aes_gcm::aes": "aes",
     "aes_gcm_siv::aes": "aes",
     "rsa::sha2": "sha2",
@@ -241,7 +245,7 @@
     },
     {
       "id": "ZCB-RS-0011",
-      "note": "rustls key-exchange groups (kx_group modules of the ring and aws-lc-rs providers, rustls-post-quantum). Hybrid ML-KEM groups are Hybrid-KEM with the TLS group name.",
+      "note": "rustls key-exchange groups (kx_group modules of the ring and aws-lc-rs providers, built in as rustls::crypto::<provider> or the separate rustls-ring / rustls-aws-lc-rs crates, and rustls-post-quantum). Hybrid ML-KEM groups are Hybrid-KEM with the TLS group name.",
       "symbols": {
         "rustls::kx_group": {
           "X25519": {"family": "X25519", "primitive": "key-agree"},
@@ -249,7 +253,8 @@
           "SECP384R1": {"family": "ECDH", "primitive": "key-agree", "parameter": "P-384"},
           "X25519MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "X25519MLKEM768"},
           "SECP256R1MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP256r1MLKEM768"},
-          "MLKEM768": {"family": "ML-KEM", "primitive": "kem", "parameter": "768"}
+          "MLKEM768": {"family": "ML-KEM", "primitive": "kem", "parameter": "768"},
+          "MLKEM1024": {"family": "ML-KEM", "primitive": "kem", "parameter": "1024"}
         },
         "rustls_post_quantum": {
           "X25519MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "X25519MLKEM768"}
@@ -993,6 +998,39 @@
         "jsonwebtoken": {
           "Header::default": {"family": "HMAC", "primitive": "mac", "parameter": "SHA-256"},
           "Validation::default": {"family": "HMAC", "primitive": "mac", "parameter": "SHA-256"}
+        }
+      }
+    },
+    {
+      "id": "ZCB-RS-0034",
+      "note": "aws-lc-rs KEM algorithms (aws_lc_rs::kem::ML_KEM_512/768/1024, FIPS 203). aws_lc_rs paths are rewritten to ring, which has no kem module, so only aws-lc-rs matches.",
+      "symbols": {
+        "ring::kem": {
+          "ML_KEM_512": {"family": "ML-KEM", "primitive": "kem", "parameter": "512"},
+          "ML_KEM_768": {"family": "ML-KEM", "primitive": "kem", "parameter": "768"},
+          "ML_KEM_1024": {"family": "ML-KEM", "primitive": "kem", "parameter": "1024"}
+        }
+      }
+    },
+    {
+      "id": "ZCB-RS-0035",
+      "note": "rustls NamedGroup variants of the post-quantum groups (rustls::crypto::kx::NamedGroup, rustls::NamedGroup in 0.23): a provider defining a hybrid or ML-KEM group, or code expecting it. Classical NamedGroup variants are wire-codec values and are not matched.",
+      "symbols": {
+        "rustls::crypto::kx::NamedGroup": {
+          "X25519MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "X25519MLKEM768"},
+          "secp256r1MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP256r1MLKEM768"},
+          "secp384r1MLKEM1024": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP384r1MLKEM1024"},
+          "MLKEM512": {"family": "ML-KEM", "primitive": "kem", "parameter": "512"},
+          "MLKEM768": {"family": "ML-KEM", "primitive": "kem", "parameter": "768"},
+          "MLKEM1024": {"family": "ML-KEM", "primitive": "kem", "parameter": "1024"}
+        },
+        "rustls::NamedGroup": {
+          "X25519MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "X25519MLKEM768"},
+          "secp256r1MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP256r1MLKEM768"},
+          "secp384r1MLKEM1024": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP384r1MLKEM1024"},
+          "MLKEM512": {"family": "ML-KEM", "primitive": "kem", "parameter": "512"},
+          "MLKEM768": {"family": "ML-KEM", "primitive": "kem", "parameter": "768"},
+          "MLKEM1024": {"family": "ML-KEM", "primitive": "kem", "parameter": "1024"}
         }
       }
     }

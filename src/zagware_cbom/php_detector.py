@@ -32,6 +32,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .clike import Token
+from .clike_context import Context
 from .common import ASSET_TYPES, FAMILIES, MAX_FILE_BYTES, PRIMITIVES, finalize, run_file, walk
 from .lex_php import tokenize
 
@@ -54,6 +55,11 @@ _MAX_STR_LITERAL = 64
 # One argument cannot fan out into more detections than this (arrays, OR-ed flags).
 _MAX_ELEMENTS = 64
 _EXTENSIONS = (".php", ".phtml", ".inc")
+# Digest calls whose MD5 / SHA-1 value the non-security heuristic follows
+# (docs/cbom/classification.md §Non-security hashing); never HMAC, KDF or signatures.
+_DIGEST_CALLS = frozenset(("md5", "md5_file", "sha1", "sha1_file", "hash", "hash_file", "hash_init",
+                           "openssl_digest"))
+_CONTEXT_FAMILIES = frozenset(("MD5", "SHA-1"))
 
 _OPEN = frozenset("([{")
 _CLOSE_OF = {")": "(", "]": "[", "}": "{"}
@@ -215,7 +221,7 @@ def _literal_entry(value: object, table: _Table | None) -> dict | None:
 
 
 class _Arg:
-    __slots__ = ("pos", "name", "key", "table", "fields", "default", "when", "prefix")
+    __slots__ = ("pos", "name", "key", "table", "fields", "default", "when", "prefix", "row_key")
 
     def __init__(self, rule_id: str, spec: dict, tables: dict[str, _Table]) -> None:
         self.pos: int = spec["pos"]
@@ -231,6 +237,10 @@ class _Arg:
         self.prefix: bool = spec.get("prefix", False) is True
         if self.prefix and (self.table is None or not self.table.prefixes):
             raise ValueError(f"{rule_id}: a prefix argument needs a table with prefixes")
+        # Resolve through an algorithm table's row keys ('RS256' => [...]) instead of its values.
+        self.row_key: bool = spec.get("row_key", False) is True
+        if self.row_key and (self.table is None or self.prefix):
+            raise ValueError(f"{rule_id}: a row_key argument needs a table and no prefix")
         self.default = None
         if "default" in spec:
             d = spec["default"]
@@ -261,7 +271,8 @@ class _Cond:
 
 
 class _Rule:
-    __slots__ = ("id", "on", "positions", "keys", "base", "self_table", "self_fields", "args", "when", "unless")
+    __slots__ = ("id", "on", "positions", "keys", "base", "self_table", "self_fields", "args", "when", "unless",
+                 "file", "with_keys")
 
     def __init__(self, spec: dict, tables: dict[str, _Table]) -> None:
         rid = spec.get("id", "")
@@ -269,10 +280,18 @@ class _Rule:
             raise ValueError(f"rule {rid!r}: needs a ZCB-PHP-NNNN id and a note")
         self.id: str = rid
         self.on: str = spec.get("on", "call")
-        if self.on not in ("call", "key"):
-            raise ValueError(f"{rid}: 'on' must be call or key")
+        if self.on not in ("call", "key", "const"):
+            raise ValueError(f"{rid}: 'on' must be call, key or const")
         self.positions: dict[str, tuple[int, ...]] = {}
         self.keys: dict[str, str] = {}
+        # Key rules only: the file (repo-relative path suffix) and the sibling
+        # keys the array literal returned by the file must have.
+        self.file: str | None = spec.get("file")
+        self.with_keys: tuple[str, ...] = tuple(spec.get("with_keys", ()))
+        if (self.file is not None or self.with_keys) and self.on != "key":
+            raise ValueError(f"{rid}: file / with_keys need a key rule")
+        if self.with_keys and self.file is None:
+            raise ValueError(f"{rid}: with_keys needs a file")
         if self.on == "key":
             self.keys = spec.get("keys") or {}
             if not self.keys or "symbols" in spec:
@@ -290,7 +309,10 @@ class _Rule:
             if any(not p or any(type(x) is not int or x < 0 for x in p) for p in self.positions.values()):
                 raise ValueError(f"{rid}: bad argument positions")
             for symbol in self.positions:
-                if not (_FUNC_SYMBOL.match(symbol) or _STATIC_SYMBOL.match(symbol) or _NEW_SYMBOL.match(symbol)):
+                if self.on == "const":
+                    if not _STATIC_SYMBOL.match(symbol) or isinstance(symbols, dict):
+                        raise ValueError(f"{rid}: a const rule needs Class::CONSTANT symbols")
+                elif not (_FUNC_SYMBOL.match(symbol) or _STATIC_SYMBOL.match(symbol) or _NEW_SYMBOL.match(symbol)):
                     raise ValueError(f"{rid}: malformed symbol {symbol!r}")
         self.base = {f: spec.get(f, "") for f in _FIELDS}
         if self.base["asset_type"] not in ASSET_TYPES:
@@ -329,6 +351,8 @@ class _Rules:
         # lower-cased symbol -> [(rule, symbol as written, argument offsets)]
         self.calls: dict[str, list[tuple[_Rule, str, tuple[int, ...]]]] = {}
         self.keys: dict[str, list[tuple[_Rule, str]]] = {}
+        # lower-cased Class::CONSTANT -> [(rule, symbol as written, offsets)]
+        self.consts: dict[str, list[tuple[_Rule, str, tuple[int, ...]]]] = {}
         seen_ids: set[str] = set()
         words: set[str] = set()
         for spec in doc["rules"]:
@@ -337,7 +361,8 @@ class _Rules:
                 raise ValueError(f"duplicate rule id {rule.id}")
             seen_ids.add(rule.id)
             for symbol, offsets in rule.positions.items():
-                self.calls.setdefault(symbol.lower(), []).append((rule, symbol, offsets))
+                target = self.consts if rule.on == "const" else self.calls
+                target.setdefault(symbol.lower(), []).append((rule, symbol, offsets))
                 if _FUNC_SYMBOL.match(symbol):
                     words.add(symbol)
                 else:
@@ -384,7 +409,12 @@ class _File:
         self.var_bad: set[str] = set()
         self.vars_ok = True
         self.ends: list[int] | None = None  # _value_end's table, built on first use
+        self.filtered: set[str] = set()  # variables whose value is an apply_filters default
+        self.props: dict[str, list] | None = None  # _properties' table, built on first use
+        self.bodies: dict[str, list[int]] | None = None  # function name -> params ( , built on first use
+        self.tables: dict[tuple[int, str], object] = {}  # _table_binds memo
         self.out: list[dict] = []
+        self.ctx: Context | None = None  # function scopes and the non-security heuristic, built on first use
 
     def _pairs(self) -> list[int]:
         toks = self.toks
@@ -413,6 +443,10 @@ class _File:
         """Lower-cased plain identifier at i ('' for anything else)."""
         t = self.toks[i]
         return t.value.lower() if t.kind == "ident" and not t.value.startswith("$") else ""
+
+    def _punct(self, i: int) -> str:
+        t = self.toks[i]
+        return t.value if t.kind == "punct" else ""
 
     def _member_access(self, i: int) -> bool:
         """True if the token at i follows ``->``, ``?->`` or ``::``."""
@@ -516,6 +550,9 @@ class _File:
                     start = next((j for j in range(i + 2, self.pair[i + 1]) if self._word(j) == "as"),
                                  self.pair[i + 1])
                 self._vars_in(start, self.pair[i + 1])
+        if any(name == "apply_filters" for _, name in self.user_funcs):
+            for name in self.filtered:
+                self.var_vals.pop(name, None)  # the file defines its own apply_filters
 
     def _namespaces(self) -> None:
         toks = self.toks
@@ -709,8 +746,17 @@ class _File:
         if v == "=" and self._plain_assign(j):
             self.var_binds[name] = self.var_binds.get(name, 0) + 1
             end = self._value_end(j + 1)
-            if j == i + 1 and self._is(end, ";") and self._clean_value(j + 1, end):
-                self.var_vals[name] = (j + 1, end)
+            if j == i + 1 and self._is(end, ";"):
+                if self._clean_value(j + 1, end):
+                    self.var_vals[name] = (j + 1, end)
+                elif self._word(j + 1) == "apply_filters" and self._is(j + 2, "(") and self.pair[j + 2] == end - 1:
+                    # WordPress: $x = apply_filters('hook', DEFAULT, ...) is DEFAULT
+                    # unless a plugin hooks it; the default is what core uses.
+                    items = self._items(j + 2)
+                    if (len(items) >= 2 and items[0][1] - items[0][0] == 1 and toks[items[0][0]].kind == "string"
+                            and self._clean_value(*items[1])):
+                        self.var_vals[name] = items[1]
+                        self.filtered.add(name)
             return
         nxt = toks[j + 1]
         if nxt.kind != "punct":
@@ -856,18 +902,36 @@ class _File:
                     keyed.setdefault(self._const_name(ks), (arrow + 2, b))
         return keyed, values, spread
 
-    def _entries(self, s: int, e: int, table: _Table | None, prefix: bool, depth: int = 0) -> list[dict]:
-        """Table entries (or {"value": n}) the value [s, e) resolves to."""
+    def _entries(self, s: int, e: int, table: _Table | None, prefix: bool, depth: int = 0,
+                 row_key: bool = False) -> list[dict]:
+        """Table entries (or {"value": n}) the value [s, e) resolves to. With
+        ``row_key``, only an algorithm-table row's key counts (see _table_rows)."""
         s, e = self._deref(s, e)
         if s >= e or depth > 3:
             return []
         toks = self.toks
         t = toks[s]
         if prefix:
-            # The leading literal of 'tlsv1.0://' . $host or '$2y$10$' . $salt.
-            if t.kind == "string" and (e - s == 1 or self._is(s + 1, ".")) and table is not None:
-                entry = table.by_prefix(t.value)
-                return [] if entry is None else [entry]
+            # The leading literal of 'tlsv1.0://' . $host or '$2y$10$' . $salt,
+            # or of what a same-file salt builder returns.
+            lead = t.value if t.kind == "string" and (e - s == 1 or self._is(s + 1, ".")) else None
+            if lead is None:
+                lead = self._builder_prefix(s, e)
+            entry = table.by_prefix(lead) if lead is not None and table is not None else None
+            return [] if entry is None else [entry]
+        if e - s == 1 and t.kind == "ident" and t.value.startswith("$") and depth == 0:
+            rows = self._table_rows(s)
+            if rows is not None:
+                out: list[dict] = []
+                for key, (a, b) in rows:
+                    if not row_key:
+                        out.extend(self._entries(a, b, table, False, depth + 1))
+                    elif key is not None:
+                        entry = _literal_entry(key, table)
+                        if entry is not None:
+                            out.append(entry)
+                return out
+        if row_key:
             return []
         arr = self._array(s, e)
         if arr is not None:
@@ -910,6 +974,269 @@ class _File:
             entry = None
         return [] if entry is None else [entry]
 
+    # ---- algorithm tables and salt builders ------------------------------------
+
+    def _context(self) -> Context:
+        if self.ctx is None:
+            self.ctx = Context(self.toks, "php", self.pair, self.n)
+        return self.ctx
+
+    def _write_after(self, j: int) -> bool:
+        """True if the operand ending before j is written: ``=``, a compound
+        assignment or ``++`` / ``--`` (after any ``[...]`` indexes)."""
+        while self._is(j, "[") and self.pair[j] > j:
+            j = self.pair[j] + 1
+        t, nxt = self.toks[j], self.toks[j + 1]
+        if t.kind != "punct":
+            return False
+        v = t.value
+        if v == "=":
+            return self._plain_assign(j)
+        return nxt.kind == "punct" and ((v in _COMPOUND_ASSIGN and nxt.value == "=") or (v in "+-" and nxt.value == v)
+                                        or (v in "*?<>" and nxt.value == v and self._is(j + 2, "=")))
+
+    def _properties(self) -> dict[str, list]:
+        """Class property name -> [declarations, array-literal default or None,
+        written anywhere in the file (``self::$p =``, ``$this->p[] =``, ...)]."""
+        if self.props is None:
+            props: dict[str, list] = {}
+            toks = self.toks
+            for i in range(self.n):
+                t = toks[i]
+                if t.kind != "ident":
+                    continue
+                if i in self.member and t.value.startswith("$"):
+                    p = props.setdefault(t.value[1:], [0, None, False])
+                    p[0] += 1
+                    if self._plain_assign(i + 1):
+                        end = self._value_end(i + 2)
+                        if self._array_bounds(i + 2, end):
+                            p[1] = (i + 2, end)
+                elif self._member_access(i) and self._write_after(i + 1):
+                    props.setdefault(t.value.lstrip("$"), [0, None, False])[2] = True
+            self.props = props
+        return self.props
+
+    def _table_source(self, s: int, e: int) -> tuple[str, tuple[int, int]] | None:
+        """``self::$T[...]``, ``static::$T[...]``, ``$this->T[...]``,
+        ``self::T[...]`` or ``T[...]`` (one index) -> (table name, the array
+        literal T is declared with once and never written)."""
+        toks = self.toks
+        if not (self._is(e - 1, "]") and 0 <= self.pair[e - 1] < e - 1):
+            return None
+        o = self.pair[e - 1]
+        head = o - s
+        word = self._word(s)
+        if head == 4 and word in ("self", "static") and self._is(s + 1, ":") and self._is(s + 2, ":"):
+            name = toks[s + 3].value
+            if name.startswith("$"):
+                return self._property_table(name[1:])
+            return self._const_table(name)
+        if head == 4 and toks[s].value == "$this" and self._is(s + 1, "-") and self._is(s + 2, ">") \
+                and toks[s + 3].kind == "ident" and not toks[s + 3].value.startswith("$"):
+            return self._property_table(toks[s + 3].value)
+        if head == 1 and toks[s].kind == "ident" and not toks[s].value.startswith("$"):
+            return self._const_table(self._const_name(s))
+        return None
+
+    def _property_table(self, name: str) -> tuple[str, tuple[int, int]] | None:
+        p = self._properties().get(name)
+        if p is None or p[0] != 1 or p[1] is None or p[2]:
+            return None
+        return "$" + name, p[1]
+
+    def _const_table(self, name: str) -> tuple[str, tuple[int, int]] | None:
+        if self.const_count.get(name) != 1 or name not in self.const_vals:
+            return None
+        s, e = self.const_vals[name]
+        return (name, (s, e)) if self._array_bounds(s, e) else None
+
+    def _table_binds(self, k: int) -> tuple[str, tuple[int, int], int | None, dict[int, str]] | None:
+        """How the ``$v`` at k is bound in its function: only from one
+        algorithm table, as ``$v = T[$x];`` or by position in ``list(...) =
+        T[$x];`` / ``[...] = T[$x];``. -> (table name, table range, position
+        or None, {position: sibling variable}). Memoised per (function, $v)."""
+        if not self.vars_ok:
+            return None
+        ctx = self._context()
+        fn = ctx.function_at(k)
+        if fn is None:
+            return None
+        fs, body, fe = fn
+        v = self.toks[k].value
+        key = (fs, v)
+        if key in self.tables:
+            return self.tables[key]  # type: ignore[return-value]
+        self.tables[key] = None
+        if fe - fs > 200_000:
+            return None
+        toks, pair = self.toks, self.pair
+        binds: list[tuple[str, tuple[int, int], int | None, dict[int, str]]] = []
+        for j in range(fs, fe):
+            t = toks[j]
+            if t.kind != "ident" or t.value != v or self._member_access(j):
+                continue
+            if j < body or self._is(j - 1, "&") or self._word(j - 1) in ("global", "static", "as"):
+                return None
+            if self._is(j + 1, "=") and self._plain_assign(j + 1):
+                end = self._value_end(j + 2)
+                src = self._table_source(j + 2, end) if self._is(end, ";") else None
+                if src is None:
+                    return None
+                binds.append((*src, None, {}))
+                continue
+            if self._write_after(j + 1) or (j >= 2 and self._punct(j - 1) in ("+", "-") and self._is(j - 2, self._punct(j - 1))):
+                return None
+            o = ctx.enclosing(j)
+            if o < 0 or pair[o] <= o:
+                continue
+            if self._is(o, "(") and self._word(o - 1) in ("foreach", "catch", "use"):
+                return None
+            lhs = (self._is(o, "(") and self._word(o - 1) == "list") or (
+                self._is(o, "[") and not (toks[o - 1].kind in ("ident", "string")
+                                          or (toks[o - 1].kind == "punct" and toks[o - 1].value in ")]}")))
+            if not (lhs and self._is(pair[o] + 1, "=") and self._plain_assign(pair[o] + 1)):
+                continue  # a read
+            items = self._items(o)
+            pos = next((n for n, (a, b) in enumerate(items) if a == j and b == j + 1), None)
+            end = self._value_end(pair[o] + 2)
+            src = self._table_source(pair[o] + 2, end) if self._is(end, ";") else None
+            if pos is None or src is None:
+                return None
+            siblings = {n: toks[a].value for n, (a, b) in enumerate(items)
+                        if b - a == 1 and toks[a].kind == "ident" and toks[a].value.startswith("$")}
+            binds.append((*src, pos, siblings))
+        if not binds or any(b[:3] != binds[0][:3] for b in binds):
+            return None
+        shared = {n: s for n, s in binds[0][3].items() if all(b[3].get(n) == s for b in binds)}
+        result = (*binds[0][:3], shared)
+        self.tables[key] = result
+        return result
+
+    def _switch_case(self, k: int, fs: int) -> tuple[str, str] | None:
+        """(subject variable, case literal) of the ``switch ($x) { case 'lit': ...``
+        arm around token k, innermost first; None if k is in no such arm."""
+        ctx, toks, pair = self._context(), self.toks, self.pair
+        o = ctx.enclosing(k)
+        while o > fs:
+            if self._is(o, "{") and self._is(o - 1, ")") and 0 <= pair[o - 1] < o - 1 \
+                    and self._word(pair[o - 1] - 1) == "switch":
+                subject = pair[o - 1] + 1
+                if o - 1 - subject != 1 or not toks[subject].value.startswith("$"):
+                    return None
+                label = None
+                j, steps = o + 1, 0
+                while j < k and steps < 20_000:
+                    steps += 1
+                    if self._punct(j) in _OPEN and pair[j] > j:
+                        j = pair[j] + 1
+                        continue
+                    word = self._word(j)
+                    if word == "case":
+                        lit = toks[j + 1]
+                        label = lit.value if lit.kind == "string" and self._is(j + 2, ":") else None
+                    elif word == "default":
+                        label = None
+                    j += 1
+                return None if label is None else (toks[subject].value, label)
+            o = ctx.enclosing(o)
+        return None
+
+    def _table_rows(self, k: int) -> list[tuple[str | None, tuple[int, int]]] | None:
+        """The values the ``$v`` at k can take from an algorithm table: the
+        rows of a same-file array literal (a class property or constant
+        declared once and never written) that ``$v`` is read from, as (row
+        key, value range). Inside a ``switch`` on a sibling of the same
+        ``list(...)`` (``case 'openssl':``), only the rows with that sibling
+        value. None when $v is bound any other way in its function."""
+        bind = self._table_binds(k)
+        if bind is None:
+            return None
+        _, (ts, te), pos, siblings = bind
+        arm = self._switch_case(k, self._context().function_at(k)[0])  # type: ignore[index]
+        match_pos = None
+        if arm is not None and pos is not None:
+            match_pos = next((n for n, s in siblings.items() if s == arm[0] and n != pos), None)
+        toks = self.toks
+        open_i = ts if self._is(ts, "[") else ts + 1
+        rows: list[tuple[str | None, tuple[int, int]]] = []
+        for a, b in self._items(open_i)[:_MAX_ELEMENTS]:
+            key = None
+            if b - a >= 3 and toks[a].kind == "string" and self._is(a + 1, "=") and self._is(a + 2, ">"):
+                key, a = toks[a].value, a + 3
+            if pos is None:
+                rows.append((key, (a, b)))
+                continue
+            row = self._array(a, b)
+            if row is None or len(row[1]) <= max(pos, match_pos or 0):
+                continue
+            if match_pos is not None:
+                ms, me = row[1][match_pos]
+                if not (me - ms == 1 and toks[ms].kind == "string" and toks[ms].value == arm[1]):  # type: ignore[index]
+                    continue
+            rows.append((key, row[1][pos]))
+        return rows
+
+    def _builder_prefix(self, s: int, e: int) -> str | None:
+        """The leading literal of what a same-file salt builder returns:
+        ``$this->name(...)``, ``self::name(...)``, ``static::name(...)`` or
+        ``name(...)`` where ``function name`` is declared once in the file and
+        its body is ``$v = '<literal>';`` (first use of $v, at the top level of
+        the body), then only ``$v .= ...`` appends, and one ``return $v;``."""
+        toks, pair = self.toks, self.pair
+        if not (self._is(e - 1, ")") and 0 <= pair[e - 1] < e - 1):
+            return None
+        o = pair[e - 1]
+        head = o - s
+        word = self._word(s)
+        if head == 4 and ((word in ("self", "static") and self._is(s + 1, ":") and self._is(s + 2, ":"))
+                          or (toks[s].value == "$this" and self._is(s + 1, "-") and self._is(s + 2, ">"))):
+            name = self._word(s + 3)
+        elif head == 1 and self._func_symbol(s) is not None:
+            name = self._word(s)
+        else:
+            return None
+        if not name:
+            return None
+        if self.bodies is None:
+            self.bodies = {}
+            for i in range(self.n):
+                if self._word(i) == "function" and self._word(i + 1) and self._is(i + 2, "("):
+                    self.bodies.setdefault(self._word(i + 1), []).append(i + 2)
+        decls = self.bodies.get(name)
+        if decls is None or len(decls) != 1:
+            return None
+        key = (-1, name)
+        if key not in self.tables:
+            self.tables[key] = self._builder(decls[0])
+        return self.tables[key]  # type: ignore[return-value]
+
+    def _builder(self, params: int) -> str | None:
+        toks = self.toks
+        ctx = self._context()
+        fn = ctx.function_at(params)
+        if fn is None or fn[0] != params:
+            return None
+        _, body, end = fn
+        returns = [j for j in range(body, end) if self._word(j) == "return"]
+        if len(returns) != 1 or any(self._word(j) in ("function", "fn") for j in range(body, end)):
+            return None
+        r = returns[0]
+        var = toks[r + 1].value
+        if not (toks[r + 1].kind == "ident" and var.startswith("$") and self._is(r + 2, ";")):
+            return None
+        uses = [j for j in range(params, end) if toks[j].kind == "ident" and toks[j].value == var
+                and not self._member_access(j)]
+        first = uses[0]
+        if (first < body or ctx.enclosing(first) != body or not self._is(first + 1, "=")
+                or not self._plain_assign(first + 1) or toks[first + 2].kind != "string"
+                or not self._is(first + 3, ";") or self._punct(first - 1) not in (";", "{", "}")):
+            return None
+        for j in uses[1:]:
+            if j != r + 1 and not (self._is(j + 1, ".") and self._is(j + 2, "=")):
+                return None
+        return toks[first + 2].value
+
     # ---- pass 2: rule matching -----------------------------------------------
 
     def match_pass(self) -> None:
@@ -946,6 +1273,12 @@ class _File:
                 fq = self._class_name(i)
                 if fq is not None:
                     self._call(fq.lower() + "::" + toks[i + 3].value.lower(), i + 4, t.line)
+            elif self._is(i + 1, ":") and self._is(i + 2, ":") and toks[i + 3].kind == "ident" \
+                    and not toks[i + 3].value.startswith("$") and _R.consts:
+                fq = self._class_name(i)
+                if fq is not None:
+                    for rule, written, _ in _R.consts.get(fq.lower() + "::" + toks[i + 3].value.lower(), ()):
+                        self._apply(rule, [], {}, None, 0, t.line, written)
             elif self._is(i + 1, "("):
                 prev = self._word(i - 1) if i else ""
                 if prev in ("function", "fn", "new", "const") or (
@@ -967,7 +1300,30 @@ class _File:
     def _key(self, i: int, key: str) -> None:
         value = (i + 3, self._value_end(i + 3))
         for rule, evidence in _R.keys[key]:
-            self._apply(rule, [value], {}, None, 0, self.toks[i].line, evidence)
+            if rule.file is None or self._config_key(i, rule):
+                self._apply(rule, [value], {}, None, 0, self.toks[i].line, evidence)
+
+    def _config_key(self, i: int, rule: _Rule) -> bool:
+        """The key at i is a top-level key of the array a config file returns
+        (``return [...]`` outside any function), the file is ``rule.file``
+        and the array also has every key in ``rule.with_keys``."""
+        path = self.file_path
+        if not (path == rule.file or path.endswith("/" + rule.file)):  # type: ignore[operator]
+            return False
+        ctx = self._context()
+        o = ctx.enclosing(i)
+        if o < 0 or ctx.function_at(i) is not None:
+            return False
+        if self._is(o, "["):
+            start, ret = o, o - 1
+        elif self._is(o, "(") and self._word(o - 1) == "array":
+            start, ret = o - 1, o - 2
+        else:
+            return False
+        if self._word(ret) != "return" or (ret > 0 and self._punct(ret - 1) not in (";", "{", "}")):
+            return False
+        arr = self._array(start, self.pair[o] + 1)
+        return arr is not None and all(k in arr[0] for k in rule.with_keys)
 
     def _call(self, symbol: str, open_i: int, line: int) -> None:
         rules = _R.calls.get(symbol)
@@ -987,9 +1343,10 @@ class _File:
                     named.setdefault(toks[a].value.lower(), (a + 2, b))
                 elif not named and spread is None:
                     positional.append((a, b))
+        call_i = open_i - 1 if open_i >= 0 and symbol in _DIGEST_CALLS else -1
         for rule, written, offsets in rules:
             for offset in offsets:
-                self._apply(rule, positional, named, spread, offset, line, written)
+                self._apply(rule, positional, named, spread, offset, line, written, call_i)
 
     def _locate(self, positional: list[tuple[int, int]], named: dict[str, tuple[int, int]],
                 spread: int | None, pos: int, name: str | None, key: str | None = None) -> object:
@@ -1031,7 +1388,7 @@ class _File:
         return t.kind == "ident" and self._const_name(s) in cond.values
 
     def _apply(self, rule: _Rule, positional: list[tuple[int, int]], named: dict[str, tuple[int, int]],
-               spread: int | None, offset: int, line: int, evidence: str) -> None:
+               spread: int | None, offset: int, line: int, evidence: str, call_i: int = -1) -> None:
         if any(not self._cond(c, positional, named, spread) for c in rule.when):
             return
         if any(self._cond(c, positional, named, spread) for c in rule.unless):
@@ -1052,7 +1409,8 @@ class _File:
                     continue
                 found = [arg.default]
             else:
-                found = self._entries(*where, arg.table, arg.prefix)[:_MAX_ELEMENTS]  # type: ignore[misc]
+                found = self._entries(*where, arg.table, arg.prefix,  # type: ignore[misc]
+                                      row_key=arg.row_key)[:_MAX_ELEMENTS]
                 if not found:
                     continue
             patches = [{t: entry[src] for t, src in arg.fields.items()} for entry in found]
@@ -1066,12 +1424,18 @@ class _File:
         for v in variants:
             if not v["family"]:
                 continue
-            self.out.append({
+            detection = {
                 "asset_type": v["asset_type"], "primitive": v["primitive"], "family": v["family"],
                 "parameter": v["parameter"], "mode": v["mode"], "oid": v["oid"],
                 "file_path": self.file_path, "line": line, "rule_id": rule.id,
                 "evidence": evidence, "detector": DETECTOR,
-            })
+            }
+            if call_i >= 0 and v["primitive"] == "hash" and v["family"] in _CONTEXT_FAMILIES:
+                if self.ctx is None:
+                    self.ctx = Context(self.toks, "php", self.pair, self.n)
+                if self.ctx.non_security(call_i):
+                    detection["context"] = "non-security"
+            self.out.append(detection)
 
 
 def detect_source(src: str, file_path: str) -> list[dict]:

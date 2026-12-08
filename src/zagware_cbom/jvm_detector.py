@@ -28,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .clike import Token, closing, literal, next_index, partners, tokenize
+from .clike_context import Context
 from .common import ASSET_TYPES, FAMILIES, MAX_FILE_BYTES, PRIMITIVES, finalize, run_file, walk
 
 DETECTOR = "zagware:jvm"
@@ -35,6 +36,7 @@ DETECTOR = "zagware:jvm"
 _RULES_PATH = Path(__file__).with_name("rules") / "jvm.json"
 
 _FIELDS = ("asset_type", "primitive", "family", "parameter", "mode", "oid")
+_CONTEXT_FAMILIES = frozenset(("MD5", "SHA-1"))
 _RULE_ID = re.compile(r"ZCB-JV-\d{4}\Z")
 _NON_ALNUM = re.compile(r"[^a-z0-9]")
 # Literal ints accepted as parameters (key sizes); bigger ones are not sizes.
@@ -55,6 +57,7 @@ _KINDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "bc": (frozenset({"classes"}), frozenset({"mode", "digest"})),
     "security_disabled": (frozenset({"algorithm"}), frozenset()),
     "security_legacy": (frozenset({"algorithm"}), frozenset()),
+    "constructor_arg": (frozenset({"key", "digest", "mac", "cipher", "mode"}), frozenset()),
 }
 _SYMBOL_KINDS = frozenset({"call", "cipher", "signature", "system_property"})
 _REFERENCED_KINDS = frozenset({"pbe", "signature_digest"})
@@ -62,6 +65,12 @@ _REFERENCED_KINDS = frozenset({"pbe", "signature_digest"})
 _KOTLIN_DECL = frozenset({"fun", "class", "interface", "object", "typealias", "constructor"})
 _SCOPE_FUNS = frozenset({"apply", "also", "run", "let"})
 _COMPOUND_OPS = frozenset("+-*/%&|^")
+# Longest `a + b + ...` concatenation (operands) resolved to a string.
+_MAX_CONCAT = 8
+# String literals shaped like a complete JCA Signature, Mac or Cipher name
+# (also the halves of a concatenation): lets a file whose only crypto is a
+# name handed to a constructor through the byte prefilter.
+_NAME_LITERAL = rb'"(?:[\w-]*with[\w-]+|Hmac[\w-]*|RSASSA-PSS|AESWrap\w*|[\w-]+/[\w-]+/[\w-]+)"'
 
 
 def _norm(text: str) -> str:
@@ -70,6 +79,15 @@ def _norm(text: str) -> str:
 
 def _simple(fq: str) -> str:
     return fq.rpartition(".")[2]
+
+
+def _signature_key(tables: list["_Table"], key: str) -> dict | None:
+    """Key-algorithm entry of the part of a Signature name after 'with'
+    ('RSAandMGF1' is RSASSA-PSS; other 'and...' suffixes are dropped)."""
+    key, sep, rest = key.partition("and")
+    if sep and rest.startswith("mgf1") and _norm(key) == "rsa":
+        key = "rsassapss"
+    return _lookup(tables, key)
 
 
 def _symbol_class(symbol: str) -> str:
@@ -135,7 +153,7 @@ def _lookup(tables: list[_Table], value: object) -> dict | None:
 class _Rule:
     __slots__ = ("id", "kind", "symbols", "base", "tables", "arg_pos", "arg_int", "arg_tables",
                  "init_methods", "init_curves", "pbe_rule", "digest_rule", "spec", "methods",
-                 "properties", "property", "check", "disabled_property")
+                 "properties", "property", "check", "disabled_property", "bare", "context")
 
     def __init__(self, spec: dict, tables: dict[str, _Table]) -> None:
         rid = spec.get("id", "")
@@ -212,6 +230,18 @@ class _Rule:
                 raise ValueError(f"{rid}: 'check' names must be entries of its table")
         if (self.kind == "security_legacy") != bool(self.disabled_property):
             raise ValueError(f"{rid}: 'disabled_property' is required for (and only for) legacy rules")
+        # constructor_arg: table role -> entry keys accepted as a whole bare name
+        self.bare: dict[str, frozenset[str]] = {r: frozenset(n) for r, n in spec.get("bare", {}).items()}
+        if self.bare and (self.kind != "constructor_arg" or any(
+                r not in self.tables or any(n not in self.tables[r][0].entries for n in names)
+                for r, names in self.bare.items())):
+            raise ValueError(f"{rid}: 'bare' names must be table entries of a constructor_arg rule")
+        # Digest calls whose MD5 / SHA-1 value the non-security heuristic follows
+        # (docs/cbom/classification.md §Non-security hashing).
+        self.context = spec.get("context", False)
+        if type(self.context) is not bool or (self.context and (self.kind != "call"
+                                                                or self.base["primitive"] != "hash")):
+            raise ValueError(f"{rid}: 'context' is a bool for hash call rules")
 
 
 class _Rules:
@@ -228,6 +258,7 @@ class _Rules:
         self.bc_classes: dict[str, tuple[_Rule, dict]] = {}
         self.bc_modes: dict[str, dict] = {}
         self.security: list[_Rule] = []
+        self.ctor_arg: _Rule | None = None
         words: set[str] = {"bouncycastle"}
         for spec in doc["rules"]:
             rule = _Rule(spec, tables)
@@ -257,6 +288,10 @@ class _Rules:
                         self.bc_classes[key] = (rule, entry)
                 for table in rule.tables.get("mode", ()):
                     self.bc_modes.update(table.entries)
+            if rule.kind == "constructor_arg":
+                if self.ctor_arg is not None:
+                    raise ValueError(f"{rule.id}: only one constructor_arg rule")
+                self.ctor_arg = rule
             if rule.kind.startswith("security_"):
                 self.security.append(rule)
         for rule in self.by_id.values():
@@ -277,7 +312,8 @@ class _Rules:
         self.init_methods = frozenset(m for r in self.by_id.values() for m in r.init_methods)
         self.version = hashlib.sha256(raw).hexdigest()[:12]
         self.prefilter = re.compile(
-            rb"\b(?:" + b"|".join(re.escape(w.encode()) for w in sorted(words)) + rb")\b")
+            rb"\b(?:" + b"|".join(re.escape(w.encode()) for w in sorted(words)) + rb")\b"
+            + (b"|" + _NAME_LITERAL if self.ctor_arg is not None else b""))
         self.security_prefilter = re.compile(
             rb"(?:" + b"|".join(re.escape(r.property.encode()) for r in self.security) + rb")")
 
@@ -312,6 +348,8 @@ class _Source:
         self.nexts: dict[str, list[int]] = {}
         self.path = file_path
         self.kotlin = lang == "kotlin"
+        self.lang = lang
+        self.ctx: Context | None = None  # the non-security heuristic, built on first use
         self.out: list[dict] = []
         self.dropped: set[int] = set()
         self.consumed: set[int] = set()
@@ -340,10 +378,12 @@ class _Source:
     # ---- file-level facts ------------------------------------------------
 
     def header(self) -> None:
-        """Imports and single-assignment literal constants."""
+        """Imports and single-assignment constants: a literal, another
+        constant or a `+` concatenation of those (``"HmacSHA" + BITS``)."""
         t = self.t
         assigned: dict[str, int] = {}
         literals: dict[str, str | int] = {}
+        exprs: list[tuple[str, tuple[int, int]]] = []
         for k, tok in enumerate(t):
             if tok.kind == "ident" and tok.value == "import":
                 self._import(k)
@@ -358,15 +398,41 @@ class _Source:
                 if name is None:
                     continue
                 assigned[name] = assigned.get(name, 0) + 1
-                value, after = self.tok(k + 1), self.tok(k + 2)
-                if value is None or value.kind not in ("string", "number"):
+                end = self._operands(k + 1)
+                if end is None:
                     continue
+                after = self.tok(end)
                 if after is None or _is(after, ";") or _is(after, "}") or (
-                        after.line > value.line and after.kind != "punct"):
-                    lit = literal([value])
+                        after.line > t[end - 1].line and after.kind != "punct"):
+                    lit = literal([t[k + 1]]) if end == k + 2 else None
                     if lit is not None:
                         literals[name] = lit
+                    else:
+                        exprs.append((name, (k + 1, end)))
         self.consts = {name: v for name, v in literals.items() if assigned.get(name) == 1}
+        pending = [(name, rng) for name, rng in exprs if assigned.get(name) == 1]
+        while pending:  # constants built from constants, in any declaration order
+            left = []
+            for name, rng in pending:
+                v = self.value(rng)
+                if v is None:
+                    left.append((name, rng))
+                else:
+                    self.consts[name] = v
+            if len(left) == len(pending):
+                break
+            pending = left
+
+    def _operands(self, s: int) -> int | None:
+        """End (exclusive) of an ``a + b + ...`` run of literals and plain
+        identifiers starting at ``s``; None if ``s`` starts none."""
+        t = self.t
+        k = s
+        while k < self.n and t[k].kind in ("string", "number", "ident") and k - s < 2 * _MAX_CONCAT:
+            if not (k + 2 < self.n and _is(t[k + 1], "+") and t[k + 2].kind in ("string", "number", "ident")):
+                return k + 1
+            k += 2
+        return None
 
     def _import(self, k: int) -> None:
         t = self.t
@@ -465,13 +531,32 @@ class _Source:
         return out, close
 
     def value(self, rng: tuple[int, int] | None) -> str | int | None:
-        """A literal (or single-assignment constant) filling the whole range."""
+        """A literal or single-assignment constant filling the whole range, or a
+        `+` concatenation of those that starts with a string (Java semantics)."""
+        if rng is not None and rng[1] - rng[0] > 1:
+            return self._concat(rng)
         if rng is None or rng[1] - rng[0] != 1:
             return None
         tok = self.t[rng[0]]
         if tok.kind == "ident":
             return self.consts.get(tok.value)
         return literal([tok])
+
+    def _concat(self, rng: tuple[int, int]) -> str | None:
+        s, e = rng
+        if (e - s) % 2 == 0 or e - s > 2 * _MAX_CONCAT - 1:
+            return None
+        parts: list[str | int] = []
+        for k in range(s, e, 2):
+            if k > s and not _is(self.t[k - 1], "+"):
+                return None
+            v = self.value((k, k + 1))
+            if v is None:
+                return None
+            parts.append(v)
+        if type(parts[0]) is not str:
+            return None
+        return "".join(str(p) for p in parts)
 
     def call_ident(self, rng: tuple[int, int]) -> int | None:
         """Index of the identifier whose call spans the whole range
@@ -546,8 +631,13 @@ class _Source:
         after_dot = _is(prev, ".")
         if is_new:
             fq = self.resolve(parts)
-            if fq is not None:
+            if fq is None:
+                self.name_args(i)
+            else:
                 self.ctor(i, j, fq)
+            return
+        if not after_dot and len(parts) == 1 and parts[0] in ("this", "super"):
+            self.name_args(i)
             return
         if not after_dot and len(parts) >= 2:
             cls = self.resolve(parts[:-1])
@@ -557,6 +647,9 @@ class _Source:
         if self.kotlin and not after_dot and not _is(prev, "@") and not (
                 prev is not None and prev.kind == "ident" and prev.value in _KOTLIN_DECL):
             fq = self.resolve(parts)
+            if fq is None and len(parts) == 1 and parts[0][:1].isupper():
+                self.name_args(i)
+                return
             if fq is not None:
                 self.ctor(i, j, fq)
                 return
@@ -567,6 +660,53 @@ class _Source:
             args, _ = self.args(i + 1)
             if args:
                 self.protocols(_RULES.protocol_methods[name], self.t[i].line, name, args[0])
+
+    def name_args(self, i: int) -> None:
+        """Arguments of a project constructor (``new X(...)``, ``this(...)``,
+        ``super(...)``, a capitalised Kotlin call) that are complete JCA names."""
+        rule = _RULES.ctor_arg
+        if rule is None:
+            return
+        args, _ = self.args(i + 1)
+        line = self.t[i].line
+        for rng in args:
+            value = self.value(rng)
+            if type(value) is str and len(value) <= _MAX_STR_LITERAL:
+                self.jca_name(rule, value, line)
+
+    def jca_name(self, rule: _Rule, value: str, line: int) -> None:
+        """Report ``value`` only when it is a whole Cipher transformation
+        (``ALG/MODE/...Padding``), Signature name (``<DIGEST>with<KEY>``) or
+        Mac name (``Hmac<DIGEST>``) whose every part is in the tables, or a
+        bare scheme name the rule lists (``RSASSA-PSS``)."""
+        low = value.lower()
+        evidence = "constructor argument"
+        tables = rule.tables
+        if "/" in low:
+            parts = low.split("/")
+            if len(parts) != 3 or not parts[2].endswith("padding"):
+                return
+            alg, mode = _lookup(tables["cipher"], parts[0]), _lookup(tables["mode"], parts[1])
+            if alg is not None and mode is not None:
+                self.emit(rule, line, evidence, alg, mode if alg.get("modes") else None)
+            return
+        digest, sep, key = low.partition("with")
+        if sep:
+            key_entry, digest_entry = _signature_key(tables["key"], key), _lookup(tables["digest"], digest)
+            if key_entry is not None and digest_entry is not None:
+                self.emit(rule, line, evidence, key_entry)
+                self.emit(rule, line, evidence, digest_entry)
+            return
+        if low.startswith("hmac"):
+            self.emit(rule, line, evidence, _lookup(tables["mac"], low))
+            return
+        norm = _norm(low)
+        for role, names in rule.bare.items():
+            table = tables[role][0]
+            key = table.strings.get(norm, norm)
+            if key in names:
+                self.emit(rule, line, evidence, table.entries[key])
+                return
 
     def ctor(self, i: int, j: int, fq: str) -> None:
         rule = _RULES.symbols.get("new " + fq)
@@ -613,6 +753,11 @@ class _Source:
         det = self.emit(rule, line, evidence, entry, **over)
         if det is None:
             return
+        if rule.context and det["family"] in _CONTEXT_FAMILIES:
+            if self.ctx is None:
+                self.ctx = Context(self.t, self.lang, self.pair, self.n)
+            if self.ctx.non_security(i):
+                det["context"] = "non-security"
         before = self.tok(j - 1)
         eq = j - 2 if before is not None and before.kind == "ident" and before.value == "new" else j - 1
         name = self._assigned_name(eq) if _is(self.tok(eq), "=") else None
@@ -752,8 +897,7 @@ class _Source:
         digest, sep, key = low.partition("with")
         if not sep:
             digest, key = "", low
-        key = key.partition("and")[0]
-        self.emit(rule, line, evidence, _lookup(rule.tables["key"], key))
+        self.emit(rule, line, evidence, _signature_key(rule.tables["key"], key))
         if digest:
             self.emit(_RULES.by_id[rule.digest_rule], line, evidence, _lookup(rule.tables["digest"], digest))
 

@@ -6,6 +6,18 @@
       "label": "fp",
       "note": "deps detector reports the jjwt project's own module as a third-party crypto dependency: this pom declares no io.jsonwebtoken dependency (Syft lists the pom's own artifact)"
     },
+    "api/src/main/java/io/jsonwebtoken/security/Keys.java|algorithm|HMAC-SHA-256": {
+      "label": "tp",
+      "note": "Keys.hmacShaKeyFor: new SecretKeySpec(bytes, \"HmacSHA256\") (:73), the HS256 signing key"
+    },
+    "api/src/main/java/io/jsonwebtoken/security/Keys.java|algorithm|HMAC-SHA-384": {
+      "label": "tp",
+      "note": "Keys.hmacShaKeyFor: new SecretKeySpec(bytes, \"HmacSHA384\") (:71)"
+    },
+    "api/src/main/java/io/jsonwebtoken/security/Keys.java|algorithm|HMAC-SHA-512": {
+      "label": "tp",
+      "note": "Keys.hmacShaKeyFor: new SecretKeySpec(bytes, \"HmacSHA512\") (:69)"
+    },
     "bom/pom.xml|library|JJWT": {
       "label": "tp-nonsecurity",
       "note": "intra-project dependency on a sibling jjwt module; true, but the repo's own modules are not a third-party crypto dependency"
@@ -34,6 +46,14 @@
       "label": "tp-nonsecurity",
       "note": "intra-project dependency on a sibling jjwt module; true, but the repo's own modules are not a third-party crypto dependency"
     },
+    "impl/src/main/java/io/jsonwebtoken/impl/security/AesGcmKeyAlgorithm.java|algorithm|AES-GCM": {
+      "label": "tp",
+      "note": "TRANSFORMATION = \"AES/GCM/NoPadding\" passed to super(...) (:45): A*GCMKW key wrap"
+    },
+    "impl/src/main/java/io/jsonwebtoken/impl/security/AesWrapKeyAlgorithm.java|algorithm|AES-KW": {
+      "label": "tp",
+      "note": "TRANSFORMATION = \"AESWrap\" passed to super(...) (:38): A128KW/A192KW/A256KW, also wraps PBES2 and ECDH-ES+A*KW"
+    },
     "impl/src/main/java/io/jsonwebtoken/impl/security/ECCurve.java|algorithm|ECDSA": {
       "label": "tp",
       "note": "new ECGenParameterSpec(jcaName) resolves NIST curve parameters used by ES* signatures (and ECDH-ES); curve is a variable, so no parameter is right"
@@ -41,8 +61,24 @@
     "impl/src/main/java/io/jsonwebtoken/impl/security/EcSignatureAlgorithm.java|algorithm|ECDSA": {
       "label": "tp"
     },
+    "impl/src/main/java/io/jsonwebtoken/impl/security/GcmAesAeadAlgorithm.java|algorithm|AES-GCM": {
+      "label": "tp",
+      "note": "TRANSFORMATION_STRING = \"AES/GCM/NoPadding\" passed to super(...) (:42): A128/192/256GCM content encryption"
+    },
+    "impl/src/main/java/io/jsonwebtoken/impl/security/HmacAesAeadAlgorithm.java|algorithm|AES-CBC": {
+      "label": "tp",
+      "note": "TRANSFORMATION_STRING = \"AES/CBC/PKCS5Padding\" passed to super(...) (:63): A*CBC-HS* content encryption"
+    },
     "impl/src/main/java/io/jsonwebtoken/impl/security/Randoms.java|algorithm|CSPRNG": {
       "label": "tp"
+    },
+    "impl/src/main/java/io/jsonwebtoken/impl/security/RsaSignatureAlgorithm.java|algorithm|RSA-PSS": {
+      "label": "tp",
+      "note": "PSS_JCA_NAME = \"RSASSA-PSS\" passed to this(...) (:110): PS256/384/512"
+    },
+    "impl/src/main/java/io/jsonwebtoken/impl/security/StandardKeyAlgorithms.java|algorithm|RSA": {
+      "label": "tp",
+      "note": "RSA1_5 / RSA-OAEP / RSA-OAEP-256 transformations (\"RSA/ECB/...Padding\" constants) passed to new DefaultRsaKeyAlgorithm(...) (:61-63)"
     },
     "impl/src/test/resources/io/jsonwebtoken/impl/security/ES256.crt.pem|certificate|ECDSA-P-256": {
       "label": "tp"
@@ -154,28 +190,27 @@
     "impl/src/main/java/io/jsonwebtoken/impl/security/Randoms.java|algorithm|CSPRNG",
     "impl/src/test/resources/io/jsonwebtoken/impl/security/RS512.crt.pem|certificate|RSA-4096",
     "impl/src/test/resources/io/jsonwebtoken/impl/security/X448.pkcs8.pem|related-crypto-material|X448",
-    "impl/src/test/resources/io/jsonwebtoken/impl/security/Ed448.pub.pem|related-crypto-material|Ed448"
+    "impl/src/test/resources/io/jsonwebtoken/impl/security/Ed448.pub.pem|related-crypto-material|Ed448",
+    "impl/src/main/java/io/jsonwebtoken/impl/security/GcmAesAeadAlgorithm.java|algorithm|AES-GCM",
+    "impl/src/main/java/io/jsonwebtoken/impl/security/RsaSignatureAlgorithm.java|algorithm|RSA-PSS",
+    "impl/src/main/java/io/jsonwebtoken/impl/security/StandardKeyAlgorithms.java|algorithm|RSA",
+    "impl/src/main/java/io/jsonwebtoken/impl/security/AesWrapKeyAlgorithm.java|algorithm|AES-KW"
   ],
   "known_misses": [
     {
       "where": "impl/src/main/java/io/jsonwebtoken/impl/security/JcaTemplate.java:440",
       "what": "every JCA engine (Cipher/KeyFactory/SecretKeyFactory/KeyGenerator/KeyPairGenerator/KeyAgreement/MessageDigest/Signature/Mac.getInstance(jcaName)) is called with a variable",
-      "why": "JVM detector resolves only literal getInstance arguments; jjwt's algorithm names are constructor arguments elsewhere"
-    },
-    {
-      "where": "impl/src/main/java/io/jsonwebtoken/impl/security/GcmAesAeadAlgorithm.java:39",
-      "what": "\"AES/GCM/NoPadding\" (A128GCM/A192GCM/A256GCM), also AesGcmKeyAlgorithm.java:42",
-      "why": "string constant assigned to a field, then used through JcaTemplate; not resolved"
+      "why": "JVM detector resolves only same-file literals and constants; jjwt's algorithm names are constructor arguments in other files (those that are whole literal JCA names are now reported where they are written, ZCB-JV-0026)"
     },
     {
       "where": "impl/src/main/java/io/jsonwebtoken/impl/security/DefaultMacAlgorithm.java:77",
-      "what": "\"HmacSHA\" + bits (HS256/384/512), HmacAesAeadAlgorithm.java:68 (A*CBC-HS*)",
-      "why": "concatenated JCA names are not resolved"
+      "what": "\"HmacSHA\" + digestBitLength (HS256/384/512), HmacAesAeadAlgorithm.java:68 \"HmacSHA\" + digestLength(...) (A*CBC-HS* tag), RsaSignatureAlgorithm.java:105 \"SHA\" + digestBitLength + \"withRSA\" (RS256/384/512)",
+      "why": "the concatenated operand is a constructor parameter, not a same-file literal constant, so the name is never known in that file"
     },
     {
       "where": "impl/src/main/java/io/jsonwebtoken/impl/security/",
-      "what": "RSA-OAEP / RSA1_5 key wrap, AES-KW, PBES2-HS*+A*KW, ECDH-ES, RSASSA-PSS, EdDSA (Jwts.KEY / Jwts.SIG registries)",
-      "why": "same root cause: algorithm identifiers live in registry constants, never in literal getInstance calls"
+      "what": "PBES2-HS*+A*KW (\"PBKDF2WithHmacSHA\" + hashBitLength, Pbes2HsAkwAlgorithm.java:96), ECDH-ES (\"ECDH\"/\"XDH\"), EdDSA (Jwts.KEY / Jwts.SIG registries)",
+      "why": "the PBKDF2 name is built from a constructor parameter; 'ECDH'/'EdDSA' are plain names in constructor arguments, too ambiguous to report (AESWrap and RSASSA-PSS are, ZCB-JV-0026)"
     }
   ]
 }

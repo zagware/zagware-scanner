@@ -104,7 +104,7 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
      "s.importKey('spki', d, { name: 'RSASSA-PKCS1-v1_5', hash: { name: 'SHA-1' } }, true, ['verify']);\n",
      {("ZCB-JS-0020", "ECDSA", "P-384", ""), ("ZCB-JS-0020", "ECDSA", "", ""), ("ZCB-JS-0021", "SHA-2", "512", ""),
       ("ZCB-JS-0020", "EdDSA", "Ed25519", ""), ("ZCB-JS-0020", "HKDF", "SHA-256", ""), ("ZCB-JS-0020", "AES", "", "cbc"),
-      ("ZCB-JS-0020", "AES", "", "kw"), ("ZCB-JS-0020", "AES", "128", "ctr"), ("ZCB-JS-0020", "RSA", "", ""),
+      ("ZCB-JS-0020", "AES", "", "kw"), ("ZCB-JS-0020", "AES", "128", "ctr"), ("ZCB-JS-0020", "RSA", "", "pkcs1v15"),
       ("ZCB-JS-0021", "SHA-1", "", "")}),
     ("import jwt from 'jsonwebtoken';\njwt.sign(p, k, { algorithm: 'RS256' });\njwt.sign(p, k, { expiresIn: '1h' });\n"
      "jwt.sign(p, k, opts);\n",
@@ -160,6 +160,24 @@ POSITIVE: list[tuple[str, set[tuple[str, str, str, str]]]] = [
      "keccak256(m);\nsha3_256(m);\nkeccak_512(m);\nk2(m);\nethers.keccak256(m);\n",
      {("ZCB-JS-0039", "Keccak", "256", ""), ("ZCB-JS-0039", "SHA-3", "256", ""),
       ("ZCB-JS-0039", "Keccak", "512", "")}),
+    # jose src/lib/jws_algorithms.ts: algorithm tables built in functions, sent to subtle.sign in another file
+    ("function rsa(bits, saltLength) {\n  const name = saltLength ? 'RSA-PSS' : 'RSASSA-PKCS1-v1_5'\n"
+     "  return { name, hash: `SHA-${bits}` }\n}\n"
+     "function ecdsa(crv) { return { name: 'ECDSA', namedCurve: crv, hash: 'SHA-384' } }\n"
+     "const HS = { name: 'HMAC', hash: 'SHA-512' }\n"
+     "const KW = { name: 'AES-KW', length: 256 }\n",
+     {("ZCB-JS-0040", "RSA", "", "pss"), ("ZCB-JS-0040", "RSA", "", "pkcs1v15"), ("ZCB-JS-0040", "ECDSA", "", ""),
+      ("ZCB-JS-0041", "SHA-2", "384", ""), ("ZCB-JS-0040", "HMAC", "SHA-512", ""), ("ZCB-JS-0040", "AES", "256", "kw")}),
+    ("async function ecdhes(pub, priv) {\n"
+     "  await crypto.subtle.deriveBits({ name: pub.algorithm.name, public: pub }, priv, 256)\n"
+     "  await crypto.subtle.deriveKey({ name: 'X25519', public: pub }, priv, { name: 'AES-GCM', length: 256 }, false, [])\n"
+     "}\n",
+     {("ZCB-JS-0042", "ECDH", "", ""), ("ZCB-JS-0042", "X25519", "", ""), ("ZCB-JS-0020", "X25519", "", ""),
+      ("ZCB-JS-0020", "AES", "256", "gcm")}),
+    ("const { createPrivateKey, createPublicKey, createSecretKey } = require('crypto');\n"
+     "createPrivateKey({ key: pem, format: 'pem', type: 'pkcs1' });\ncreatePublicKey({ key: der, format: 'der', type: 'sec1' });\n"
+     "createPrivateKey(pem);\ncreatePublicKey({ key: der, format: 'der', type: 'spki' });\ncreateSecretKey(buf);\n",
+     {("ZCB-JS-0043", "RSA", "", ""), ("ZCB-JS-0043", "ECDSA", "", "")}),
 ]
 
 
@@ -240,6 +258,12 @@ NEGATIVE = {
                                  "styles.subtle.encrypt({ name: 'AES-CBC' });\nsubtle.digest('SHA-1');\n",
     "attribute merely containing a rule symbol": REQ + "crypto.createHashes('md5');\ncrypto.createHash.call(x, 'md5');\n",
     "spread hides the argument": REQ + "crypto.createHash(...args);\ncrypto.generateKeyPairSync(...a);\n",
+    "objects named like an algorithm but not algorithm objects": (
+        "const a = { name: 'HMAC' };\nconst b = { name: 'ECDSA', title: 'x' };\nconst c = { name: 'Alice', length: 3 };\n"
+        "const d = { name: algName, hash: 'SHA-256' };\nconst e = { name: `ML-DSA-${n}`, hash: 'SHA-256' };\n"),
+    "deriveBits without a public key member": "crypto.subtle.deriveBits({ name: alg, salt, info }, k, 256);\n",
+    "a let assigned twice in different scopes is not a table": (
+        "function f() { let a = { name: 'AES-GCM' } }\nfunction g(k) { let a; crypto.subtle.encrypt(a, k, d) }\n"),
 }
 
 
@@ -282,6 +306,27 @@ BINDINGS = {
                                        {("ZCB-JS-0019", "SHA-1", "", "")}),
     "crypto-js subpath default import": ("import AES from 'crypto-js/aes';\nAES.encrypt(m, k);\n", "m.tsx",
                                          {("ZCB-JS-0036", "AES", "", "cbc")}),
+    # same-file algorithm tables reaching a call (reported at the call)
+    "switch filling a let": (
+        "let algorithm\nswitch (alg) {\n  case 'A128KW': algorithm = { name: 'AES-KW', length: 128 }; break\n"
+        "  case 'HS256': algorithm = { name: 'HMAC', hash: 'SHA-256' }; break\n}\n"
+        "crypto.subtle.generateKey(algorithm, false, usages);\n", "m.ts",
+        {("ZCB-JS-0020", "AES", "128", "kw"), ("ZCB-JS-0020", "HMAC", "SHA-256", "")}),
+    "function returning algorithm objects": (
+        "function subtleAlg(alg) {\n  switch (alg) {\n    case 'RS256': return { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }\n"
+        "    case 'EdDSA': return { name: 'Ed25519' }\n  }\n}\n"
+        "const verify = (alg, k, s, d) => crypto.subtle.verify(subtleAlg(alg), k, s, d)\n", "m.ts",
+        {("ZCB-JS-0020", "RSA", "", "pkcs1v15"), ("ZCB-JS-0021", "SHA-2", "256", ""),
+         ("ZCB-JS-0020", "EdDSA", "Ed25519", "")}),
+    "object table indexed by the alg": (
+        "const ALGS = {\n  ES256: { name: 'ECDSA', hash: 'SHA-256' },\n  PS512: { name: 'RSA-PSS', saltLength: 64 },\n}\n"
+        "crypto.subtle.sign(ALGS[alg], k, d);\ncrypto.subtle.sign(ALGS.ES256, k, d);\n", "m.js",
+        {("ZCB-JS-0020", "ECDSA", "", ""), ("ZCB-JS-0021", "SHA-2", "256", ""), ("ZCB-JS-0020", "RSA", "", "pss")}),
+    "ternary and arrow-function table": (
+        "const hashFor = (bits) => bits === 1 ? 'sha1' : 'sha256'\nconst c = require('crypto');\n"
+        "c.createHash(hashFor(n));\nc.createHash(fast ? 'md5' : 'sha512');\n", "m.js",
+        {("ZCB-JS-0001", "SHA-1", "", ""), ("ZCB-JS-0001", "SHA-2", "256", ""), ("ZCB-JS-0001", "MD5", "", ""),
+         ("ZCB-JS-0001", "SHA-2", "512", "")}),
 }
 
 
@@ -487,9 +532,47 @@ def _load_rules_from(tmp_path: Path, monkeypatch, doc: dict) -> None:
     (lambda d: d["rules"][0]["args"][0].update(when_family=["Rot13"]), "when_family"),
     (lambda d: d["tables"]["hash"]["strings"].update({"SHA-1": "sha1"}), "not normalised"),
     (lambda d: d["tables"]["openssl_cipher"]["patterns"][0].update(regex="aes(128)"), "groups"),
+    (lambda d: next(r for r in d["rules"] if r["id"] == "ZCB-JS-0042")["args"][0].update(fields=["family"]),
+     "required argument"),
+    (lambda d: next(r for r in d["rules"] if r["id"] == "ZCB-JS-0040")["object"].update(with_any=[]),
+     "object rule"),
+    (lambda d: next(r for r in d["rules"] if r["id"] == "ZCB-JS-0002").update(context=True), "context"),
+    (lambda d: d["rules"][0].update(context="yes"), "context"),
 ])
 def test_rules_file_validation(tmp_path, monkeypatch, mutate, message):
     doc = json.loads(RULES_FILE.read_text())
     mutate(doc)
     with pytest.raises(ValueError, match=message):
         _load_rules_from(tmp_path, monkeypatch, doc)
+
+
+# Non-security hashing (docs/cbom/classification.md): an MD5 / SHA-1 digest
+# whose value only reaches cache / ETag / checksum / dedupe sinks.
+NODE = "const crypto = require('crypto');\n"
+NON_SECURITY = {
+    "ETag header": (NODE + "res.setHeader('ETag', crypto.createHash('md5').update(body).digest('hex'));\n", True),
+    "cache-key name": (NODE + "const cacheKey = crypto.createHash('sha1').update(q).digest('hex');\n", True),
+    "named import into a cache setter": (
+        "import { createHash } from 'crypto';\ncache.set(createHash('md5').update(k).digest('hex'), v);\n", True),
+    "one-shot crypto.hash": (NODE + "const etag = crypto.hash('sha1', body);\n", True),
+    "token name": (NODE + "const token = crypto.createHash('md5').update(a).digest('hex');\n", False),
+    "comparison": (NODE + "if (crypto.createHash('md5').update(a).digest('hex') === b) {}\n", False),
+    "credential veto": (NODE + "function cacheKey(password) {\n"
+                               "  return crypto.createHash('md5').update(password).digest('hex');\n}\n", False),
+}
+
+
+@pytest.mark.parametrize("source,expected", NON_SECURITY.values(), ids=NON_SECURITY.keys())
+def test_non_security_context(source, expected):
+    found = det.detect_source(source, "a.js")
+    assert len(found) == 1
+    assert (found[0].get("context") == "non-security") is expected
+    finding = scanner._cbom_from_detection(found[0])
+    scanner._apply_cbom_policy([finding], {})
+    assert finding["severity"] == ("INFO" if expected else "HIGH")
+
+
+def test_non_security_context_is_only_for_md5_and_sha1_digests():
+    source = NODE + ("res.setHeader('ETag', crypto.createHash('sha256').update(b).digest('hex'));\n"
+                     "cache.set(crypto.createHmac('md5', k).update(b).digest('hex'), v);\n")
+    assert all("context" not in d for d in det.detect_source(source, "a.js"))

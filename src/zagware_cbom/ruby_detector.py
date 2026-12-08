@@ -62,6 +62,8 @@ _LITERAL_KINDS = frozenset(("string", "symbol", "number"))
 _ARG_START_KINDS = frozenset(("ident", "string", "template", "number", "symbol", "regex", "char"))
 _ABSENT = object()
 _UNREADABLE = object()
+# Type checks: a class named there proves what a receiver is, and is no use.
+_TYPE_CHECKS = frozenset(("is_a?", "kind_of?", "instance_of?"))
 
 
 def _norm(text: str) -> str:
@@ -238,7 +240,8 @@ class _Arg:
 
 class _Rule:
     __slots__ = ("id", "on", "symbols", "classes", "table", "targets", "keys", "gate", "base",
-                 "self_table", "self_fields", "args", "value")
+                 "self_table", "self_fields", "args", "value", "refs", "as_mac", "methods", "receiver",
+                 "props", "digest", "evidence", "options")
 
     def __init__(self, spec: dict, tables: dict[str, _Table], gates: dict) -> None:
         rid = spec.get("id", "")
@@ -246,14 +249,17 @@ class _Rule:
             raise ValueError(f"rule {rid!r}: needs a ZCB-RB-NNNN id and a note")
         self.id: str = rid
         self.on: str = spec.get("on", "call")
-        if self.on not in ("call", "compose", "assign", "key"):
-            raise ValueError(f"{rid}: 'on' must be call, compose, assign or key")
+        if self.on not in ("call", "compose", "assign", "key", "ref", "method"):
+            raise ValueError(f"{rid}: 'on' must be call, compose, assign, key, ref or method")
         allowed = {"call": {"symbols", "receivers", "methods", "self", "args"},
                    "compose": {"classes", "table"},
                    "assign": {"targets", "value", "gate"},
-                   "key": {"keys", "value", "gate"}}[self.on]
+                   "key": {"keys", "value", "gate"},
+                   "ref": {"refs", "self", "as_mac"},
+                   "method": {"methods", "receiver", "props", "digest", "class", "options"}}[self.on]
         extra = {"symbols", "receivers", "methods", "self", "args", "classes", "table", "targets", "keys",
-                 "value", "gate"} & set(spec) - allowed
+                 "value", "gate", "refs", "as_mac", "receiver", "props", "digest", "class",
+                 "options"} & set(spec) - allowed
         if extra:
             raise ValueError(f"{rid}: {sorted(extra)} do not apply to an '{self.on}' rule")
         self.base = {f: spec.get(f, "") for f in _FIELDS}
@@ -338,9 +344,52 @@ class _Rule:
                     raise ValueError(f"{rid}: symbol {symbol} missing from its self table")
         self.args = [_Arg(rid, a, tables) for a in spec.get("args", ())]
 
+        # ref: constant paths used as a value (a call argument or keyword value).
+        self.refs: tuple[str, ...] = tuple(spec.get("refs", ()))
+        self.as_mac: _Table | None = None
+        if self.on == "ref":
+            if not self.refs or self.self_table is None:
+                raise ValueError(f"{rid}: a ref rule needs refs and a self table")
+            for path in self.refs:
+                if not _CONST_PATH.match(path) or self.self_table.by_symbol(path) is None:
+                    raise ValueError(f"{rid}: ref {path!r} missing from its self table")
+            if "as_mac" in spec:
+                self.as_mac = tables.get(spec["as_mac"].get("table", ""))
+                if self.as_mac is None or "display" not in self.self_table.fields():
+                    raise ValueError(f"{rid}: as_mac needs a table and self entries with a display")
+
+        # method: `<receiver>.<method>(...)` on any receiver.
+        self.methods: tuple[str, ...] = ()
+        self.receiver: tuple[_Table, dict[str, str]] | None = None
+        self.props: tuple[str, ...] = tuple(spec.get("props", ()))
+        self.digest: tuple[int, _Table, str] | None = None
+        self.evidence: str = spec.get("class", "")
+        # method -> positional arguments before its options argument.
+        self.options: dict[str, int] = spec.get("options", {})
+        if self.on == "method":
+            self.methods = tuple(spec.get("methods", ()))
+            if not self.methods or any(not re.fullmatch(r"[a-z_]\w*[?!]?", m) for m in self.methods):
+                raise ValueError(f"{rid}: a method rule needs method names")
+            if "receiver" in spec:
+                table = tables.get(spec["receiver"].get("table", ""))
+                if table is None or not table.symbols:
+                    raise ValueError(f"{rid}: receiver needs a table of classes")
+                self.receiver = (table, _fields(rid, spec["receiver"]["fields"], table))
+            elif not self.props or not _CONST_PATH.match(self.evidence):
+                raise ValueError(f"{rid}: a method rule without a receiver needs props and a class")
+            if any(m not in self.methods or type(n) is not int or n < 0 for m, n in self.options.items()):
+                raise ValueError(f"{rid}: options must map its methods to argument counts")
+            if "digest" in spec:
+                d = spec["digest"]
+                table = tables.get(d.get("table", ""))
+                if table is None or type(d.get("pos")) is not int or not _CONST_PATH.match(d.get("class", "")):
+                    raise ValueError(f"{rid}: digest needs pos, table and class")
+                self.digest = (d["pos"], table, d["class"])
+
         sets_family = ("family" in self.self_fields or self.on == "compose"
                        or any("family" in a.fields for a in self.args)
-                       or (self.value is not None and "family" in self.value.fields))
+                       or (self.value is not None and "family" in self.value.fields)
+                       or (self.receiver is not None and "family" in self.receiver[1]))
         if not self.base["family"] and not sets_family:
             raise ValueError(f"{rid}: no family and nothing extracts one")
 
@@ -364,6 +413,10 @@ class _Rules:
         self.compose: dict[str, _Rule] = {}
         self.assign: dict[str, list[tuple[_Rule, str, str]]] = {}
         self.key: dict[str, list[tuple[_Rule, str]]] = {}
+        self.ref: dict[str, _Rule] = {}
+        self.method: dict[str, list[_Rule]] = {}
+        # Classes a receiver can be proven to be (`k.is_a?(C)`, `k = C.new`).
+        type_classes: set[str] = set()
         self.gate_roots: frozenset[str] = frozenset().union(*(r for r, _ in self.gates.values()))
         seen: set[str] = set()
         paths: set[str] = set()
@@ -389,6 +442,18 @@ class _Rules:
             for key, evidence in rule.keys.items():
                 self.key.setdefault(key, []).append((rule, evidence))
                 words.add(key)
+            for path in rule.refs:
+                if path in self.ref:
+                    raise ValueError(f"{rule.id}: ref {path} is already matched by another rule")
+                self.ref[path] = rule
+            for method in rule.methods:
+                self.method.setdefault(method, []).append(rule)
+                if rule.receiver is None:
+                    words.add(method)
+                    paths.add(rule.evidence)
+            if rule.receiver is not None:
+                type_classes.update(rule.receiver[0].symbols)
+        self.type_classes: frozenset[str] = frozenset(type_classes)
         for symbol in (*self.call, *self.compose):
             paths.add(symbol.rpartition(".")[0])
         for table in tables.values():
@@ -431,6 +496,8 @@ class _File:
         self.literals: dict[str, int] = {}
         self.roots_seen: set[str] = set()
         self.requires: set[str] = set()
+        # receiver name -> classes it is proven to be (method rules' 'receiver').
+        self.types: dict[str, set[str]] = {}
         self.consumed: set[int] = set()
         self.out: list[dict] = []
 
@@ -638,11 +705,13 @@ class _File:
 
     def bind_pass(self) -> None:
         """Single-assignment literals and constant aliases, ``include``d
-        modules, root constants and requires (for gates)."""
+        modules, root constants and requires (for gates), and the classes a
+        receiver name is proven to be (``k.is_a?(C)``, ``k = C.new(...)``)."""
         toks = self.toks
         counts: dict[str, int] = {}
         candidates: dict[str, int] = {}
         aliases: dict[str, str] = {}
+        hints: list[tuple[str, str]] = []
         gate_roots = _R.gate_roots
         for i in range(self.n):
             t = toks[i]
@@ -660,6 +729,12 @@ class _File:
                 path, _ = self._path(i + 1)
                 if path:
                     self.includes.append(path)
+                continue
+            if v in _TYPE_CHECKS and self._is(i - 1, ".") and toks[i - 2].kind == "ident" \
+                    and not self._const(i - 2) and not self._is(i - 3, "."):
+                path, _ = self._path(i + 2 if self._is(i + 1, "(") else i + 1)
+                if path:
+                    hints.append((toks[i - 2].value, path))
                 continue
             if self._is(i - 1, ".") or (i >= 2 and self._scope(i - 2)):
                 continue
@@ -680,8 +755,16 @@ class _File:
                 path, k = self._path(j + 1)
                 if path and k == e and _root(path) in _R.roots:
                     aliases[v] = path
+            else:
+                path, k = self._path(j + 1)
+                if path and self._is(k, ".") and toks[k + 1].kind == "ident":
+                    hints.append((v, path))
         self.literals = {name: s for name, s in candidates.items() if counts.get(name) == 1}
         self.aliases = {name: path for name, path in aliases.items() if counts.get(name) == 1}
+        for name, path in hints:
+            path = self._canon(path)
+            if path in _R.type_classes:
+                self.types.setdefault(name, set()).add(path)
 
     def _gate(self, rule: _Rule) -> bool:
         if rule.gate is None:
@@ -895,6 +978,81 @@ class _File:
             return "::".join(toks[x].value for x in range(k, i + 1, 3))
         return toks[i].value
 
+    def _refs(self, open_i: int) -> None:
+        """Rule constants passed as a whole argument or keyword value of the
+        call whose ``(`` is at open_i (``new('HS256', OpenSSL::Digest::SHA256)``).
+        A sibling string literal the rule's 'as_mac' table names an HMAC makes
+        the digest an HMAC digest."""
+        toks = self.toks
+        found: list[tuple[int, _Rule, str]] = []
+        literals: list[str] = []
+        for s, e in self._items(open_i):
+            entry = self._entry_key(s, e)
+            vs, ve = self._strip(entry[1] if entry is not None else s, e)
+            if self._const(vs) or (self._scope(vs) and self._const(vs + 2)):
+                path, k = self._path(vs)
+                path = self._canon(path)
+                rule = _R.ref.get(path)
+                if k == ve and rule is not None and vs not in self.consumed:
+                    found.append((vs, rule, path))
+            elif entry is None:
+                lit = self._literal(vs, ve)
+                if type(lit) is str:
+                    literals.append(lit)
+        for vs, rule, path in found:
+            self.consumed.add(vs)
+            entry = rule.self_table.by_symbol(path)
+            base = dict(rule.base)
+            for target, source in rule.self_fields.items():
+                base[target] = entry[source]
+            if rule.as_mac is not None and any(
+                    (rule.as_mac.by_string(_norm(lit)) or {}).get("family") == "HMAC" for lit in literals):
+                base.update(family="HMAC", primitive="mac", parameter=entry["display"])
+            self._emit(rule, [base], toks[vs].line, path)
+
+    def _method(self, i: int, name: str) -> None:
+        """``<receiver>.<name>(...)`` against the method rules for name."""
+        toks = self.toks
+        positional, kwargs, splat, double = self._split_args(self._call_args(i + 1))
+        for rule in _R.method[name]:
+            if rule.props and (double or any(p not in kwargs for p in rule.props)):
+                continue
+            if rule.digest is not None:
+                pos, table, cls = rule.digest
+                if pos >= len(positional) or (splat is not None and pos >= splat):
+                    continue
+                s, e = self._strip(*positional[pos])
+                lit = self._literal(s, e)
+                if lit is not None:
+                    if type(lit) is not str or _literal_entry(lit, table) is None:
+                        continue
+                elif not (self._const(s) or (self._scope(s) and self._const(s + 2))):
+                    continue
+                else:
+                    path = self._canon(self._path(s)[0])
+                    if path != cls and not path.startswith(cls + "::"):
+                        continue
+            base = dict(rule.base)
+            evidence = rule.evidence
+            if rule.receiver is not None:
+                recv = toks[i - 2]
+                if recv.kind != "ident" or self._const(i - 2) or self._is(i - 3, "."):
+                    continue
+                classes = self.types.get(recv.value)
+                if not classes or len(classes) != 1:
+                    continue
+                evidence = next(iter(classes))
+                table, fields = rule.receiver
+                entry = table.by_symbol(evidence)
+                for target, source in fields.items():
+                    base[target] = entry[source]
+            # The receiver table's mode is the library default: any options
+            # argument may change the padding, so it is then unknown.
+            arity = rule.options.get(name)
+            if arity is not None and (len(positional) > arity or kwargs or splat is not None or double):
+                base["mode"] = ""
+            self._emit(rule, [base], toks[i].line, f"{evidence}#{name}")
+
     # ---- matching --------------------------------------------------------
 
     def match_pass(self) -> None:
@@ -918,6 +1076,11 @@ class _File:
                             self._valued(rule, vs, ve, t.line, evidence)
             if t.kind != "ident":
                 continue
+            # Constants passed as values, and methods on any receiver.
+            if _R.ref and self._is(i + 1, "(") and v not in _TYPE_CHECKS and toks[i - 1].value != "def":
+                self._refs(i + 1)
+            if v in _R.method and self._is(i - 1, "."):
+                self._method(i, v)
             # Attribute assignments `recv.attr = value` / `recv.attr ||= value`.
             if v in _R.assign and self._is(i - 1, "."):
                 j = i + 1

@@ -192,6 +192,10 @@
   "wp-includes/class-phpass.php|algorithm|MD5": {
    "label": "tp"
   },
+  "wp-includes/class-phpass.php|algorithm|bcrypt": {
+   "label": "tp",
+   "note": "crypt($password, $this->gensalt_blowfish($random)) at :225; gensalt_blowfish builds a '$2a$' salt (:185)"
+  },
   "wp-includes/class-pop3.php|algorithm|MD5": {
    "label": "tp"
   },
@@ -490,18 +494,14 @@
   "wp-admin/includes/file.php|algorithm|Ed25519",
   "wp-includes/class-pop3.php|algorithm|MD5",
   "wp-includes/PHPMailer/SMTP.php|algorithm|HMAC-MD5",
-  "wp-includes/sodium_compat/src/Compat.php|algorithm|AES-256-GCM"
+  "wp-includes/sodium_compat/src/Compat.php|algorithm|AES-256-GCM",
+  "wp-includes/class-phpass.php|algorithm|bcrypt"
  ],
  "known_misses": [
   {
    "where": "wp-includes/pluggable.php:2851",
    "what": "bcrypt password hashing: password_hash($password, $algorithm) with $algorithm = apply_filters('wp_hash_password_algorithm', PASSWORD_BCRYPT) (also :2858)",
-   "why": "ZCB-PHP-0020 needs the algorithm literal at the call; it comes through a filter variable"
-  },
-  {
-   "where": "wp-includes/class-phpass.php:225",
-   "what": "bcrypt via crypt($password, gensalt_blowfish(...)) ($2a$ salt)",
-   "why": "ZCB-PHP-0021 needs a literal salt prefix; the salt is built by a helper"
+   "why": "ZCB-PHP-0020 needs the algorithm at the call. The apply_filters default is now followed, but $algorithm is assigned in two functions (:2831, :2961); variables are resolved file-wide and a name bound twice is not followed"
   }
  ]
 }

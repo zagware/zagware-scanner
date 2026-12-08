@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Zagware CBOM Ruby detector rules (docs/specs/cbom.md section 7, Phase 4). Ruby source is tokenized by zagware_cbom.lex_ruby; constants are global, so a rule symbol is a constant path plus method ('OpenSSL::Cipher.new', 'Digest::MD5.hexdigest'), matched where the path starts (a leading '::' is allowed; 'MyDigest::MD5' or 'Foo::Digest::MD5' never match), after same-file constant aliases ('C = OpenSSL::Cipher') and 'include' of a module ('include OpenSSL' makes 'Cipher' resolve). A symbol with no '.' is a receiverless call (has_secure_password). Every symbol's root constant is listed in 'roots', which is also the pre-filter. A rule fires 'on' a call (default; 'symbols' is a list or a map symbol -> argument offset, and 'receivers' x 'methods' adds more), 'compose' (the OpenSSL::Cipher subclasses that join the class name and their arguments with '-': 'classes' maps a symbol to its name 'prefix', 'defaults' when called without arguments and a 'fallback' entry when the name is not readable or unknown), 'assign' (an attribute assignment 'targets': 'receiver.attr' or '*.attr' -> evidence) or 'key' (a hash key or keyword argument: 'keys' maps key -> evidence); assign and key rules read their 'value' through a table and may sit behind a file-level 'gate' (a root constant or require of the gate's lists). 'self' looks the matched symbol (then its receiver) up in a table; 'args' read positional argument 'pos' (after the rule's offset) or keyword/hash key 'prop' (from keyword arguments, or the hash literal at 'pos'), resolve string, symbol and integer literals (also a name assigned once in the file to one, and '.freeze'), arrays and %w[] (one detection per element), constant paths through the table's 'symbols' (with or without '.new', then not reported again on their own) and the table's 'factories' calls; without a table only an integer literal is taken as 'value'. 'fields' copy (target <- entry field) into the detection, only when the family is in 'when_family' if given; 'default' (a table key, an integer, or an inline entry) applies when the argument is absent. Table strings are matched after lower-casing and dropping non-alphanumerics. A detection without a family is dropped. Rule ids are stable and never reused.",
+  "about": "Zagware CBOM Ruby detector rules (docs/specs/cbom.md section 7, Phase 4). Ruby source is tokenized by zagware_cbom.lex_ruby; constants are global, so a rule symbol is a constant path plus method ('OpenSSL::Cipher.new', 'Digest::MD5.hexdigest'), matched where the path starts (a leading '::' is allowed; 'MyDigest::MD5' or 'Foo::Digest::MD5' never match), after same-file constant aliases ('C = OpenSSL::Cipher') and 'include' of a module ('include OpenSSL' makes 'Cipher' resolve). A symbol with no '.' is a receiverless call (has_secure_password). Every symbol's root constant is listed in 'roots', which is also the pre-filter. A rule fires 'on' a call (default; 'symbols' is a list or a map symbol -> argument offset, and 'receivers' x 'methods' adds more), 'compose' (the OpenSSL::Cipher subclasses that join the class name and their arguments with '-': 'classes' maps a symbol to its name 'prefix', 'defaults' when called without arguments and a 'fallback' entry when the name is not readable or unknown), 'assign' (an attribute assignment 'targets': 'receiver.attr' or '*.attr' -> evidence), 'key' (a hash key or keyword argument: 'keys' maps key -> evidence), 'ref' (a constant path in 'refs' passed whole as a parenthesised call argument or keyword value, never to is_a?/kind_of?/instance_of?; 'as_mac' names a table in which a sibling string literal naming an HMAC makes the digest that HMAC's) or 'method' (a method in 'methods' on any receiver: 'props' keywords that must all be present, 'digest' a positional argument that must be a constant under its 'class' or a string the 'table' knows, and 'receiver' a table of classes the receiver name must be proven to be in the same file, by `name.is_a?(C)` or `name = C.new(...)`, exactly one of them; without a receiver 'class' names the evidence); assign and key rules read their 'value' through a table and may sit behind a file-level 'gate' (a root constant or require of the gate's lists). 'self' looks the matched symbol (then its receiver) up in a table; 'args' read positional argument 'pos' (after the rule's offset) or keyword/hash key 'prop' (from keyword arguments, or the hash literal at 'pos'), resolve string, symbol and integer literals (also a name assigned once in the file to one, and '.freeze'), arrays and %w[] (one detection per element), constant paths through the table's 'symbols' (with or without '.new', then not reported again on their own) and the table's 'factories' calls; without a table only an integer literal is taken as 'value'. 'fields' copy (target <- entry field) into the detection, only when the family is in 'when_family' if given; 'default' (a table key, an integer, or an inline entry) applies when the argument is absent. Table strings are matched after lower-casing and dropping non-alphanumerics. A detection without a family is dropped. Rule ids are stable and never reused.",
   "attribution": "API coverage from the Ruby openssl and digest standard library documentation, ruby-jwt, bcrypt-ruby, RbNaCl, scrypt, argon2, ed25519 and x25519 gems and the Rails ActiveSupport/ActiveModel documentation; the digest, curve, cipher, TLS-version and JWS tables follow rules/js.json. No rule code or mapping tables were copied from other projects.",
   "roots": [
     "Digest",
@@ -13,7 +13,8 @@
     "Ed25519",
     "X25519",
     "JWT",
-    "ActiveSupport"
+    "ActiveSupport",
+    "ROTP"
   ],
   "gates": {
     "tls": {
@@ -662,6 +663,31 @@
         "OpenSSL::SSL::SSL2_VERSION": "ssl2"
       }
     },
+    "pkey_class": {
+      "note": "OpenSSL::PKey classes a key value can be proven to be; the signature its sign/verify makes. 'mode' is the padding OpenSSL uses when no options are passed (RSA: PKCS#1 v1.5).",
+      "entries": {
+        "rsa": {
+          "family": "RSA",
+          "primitive": "signature",
+          "mode": "pkcs1v15"
+        },
+        "ec": {
+          "family": "ECDSA",
+          "primitive": "signature",
+          "mode": ""
+        },
+        "dsa": {
+          "family": "DSA",
+          "primitive": "signature",
+          "mode": ""
+        }
+      },
+      "symbols": {
+        "OpenSSL::PKey::RSA": "rsa",
+        "OpenSSL::PKey::EC": "ec",
+        "OpenSSL::PKey::DSA": "dsa"
+      }
+    },
     "jwt_alg": {
       "note": "JWS 'alg' names (RFC 7518, RFC 8037). RS*/PS* carry no key size, so the RSA parameter is unknown. ES512 is P-521.",
       "entries": {
@@ -1221,7 +1247,7 @@
     },
     {
       "id": "ZCB-RB-0018",
-      "note": "CSPRNG inventory: SecureRandom (OS-backed), OpenSSL::Random and RbNaCl::Random.",
+      "note": "CSPRNG inventory: SecureRandom (OS-backed), OpenSSL::Random, RbNaCl::Random and ROTP::Base32.random (a TOTP secret from SecureRandom).",
       "receivers": [
         "SecureRandom"
       ],
@@ -1242,7 +1268,8 @@
       "symbols": [
         "OpenSSL::Random.random_bytes",
         "OpenSSL::Random.pseudo_bytes",
-        "RbNaCl::Random.random_bytes"
+        "RbNaCl::Random.random_bytes",
+        "ROTP::Base32.random"
       ],
       "asset_type": "algorithm",
       "family": "CSPRNG",
@@ -1616,6 +1643,106 @@
           "parameter": "display"
         }
       }
+    },
+    {
+      "id": "ZCB-RB-0039",
+      "note": "ROTP one-time passwords: ROTP::TOTP (RFC 6238) and ROTP::HOTP (RFC 4226) are HMAC over the shared secret, SHA-1 unless the 'digest' option names another.",
+      "symbols": [
+        "ROTP::TOTP.new",
+        "ROTP::HOTP.new"
+      ],
+      "asset_type": "algorithm",
+      "family": "HMAC",
+      "primitive": "mac",
+      "args": [
+        {
+          "pos": 1,
+          "prop": "digest",
+          "table": "hash",
+          "fields": {
+            "parameter": "display"
+          },
+          "default": "sha1"
+        }
+      ]
+    },
+    {
+      "id": "ZCB-RB-0040",
+      "note": "Digest classes passed as a value (a call argument or keyword value) rather than called. Next to a JWS alg literal naming an HMAC (ruby-jwt's `new('HS256', OpenSSL::Digest::SHA256)`) the digest is that HMAC's.",
+      "on": "ref",
+      "refs": [
+        "Digest::MD5",
+        "Digest::SHA1",
+        "Digest::SHA256",
+        "Digest::SHA384",
+        "Digest::SHA512",
+        "Digest::RMD160",
+        "OpenSSL::Digest::MD4",
+        "OpenSSL::Digest::MD5",
+        "OpenSSL::Digest::SHA1",
+        "OpenSSL::Digest::SHA224",
+        "OpenSSL::Digest::SHA256",
+        "OpenSSL::Digest::SHA384",
+        "OpenSSL::Digest::SHA512",
+        "OpenSSL::Digest::RIPEMD160"
+      ],
+      "asset_type": "algorithm",
+      "self": {
+        "table": "hash",
+        "fields": [
+          "family",
+          "primitive",
+          "parameter"
+        ]
+      },
+      "as_mac": {
+        "table": "jwt_alg"
+      }
+    },
+    {
+      "id": "ZCB-RB-0041",
+      "note": "OpenSSL::PKey::RSA#sign_pss / #verify_pss (RSASSA-PSS), with their required salt_length: and mgf1_hash: keywords.",
+      "on": "method",
+      "methods": [
+        "sign_pss",
+        "verify_pss"
+      ],
+      "props": [
+        "salt_length",
+        "mgf1_hash"
+      ],
+      "class": "OpenSSL::PKey::RSA",
+      "asset_type": "algorithm",
+      "family": "RSA",
+      "primitive": "signature",
+      "mode": "pss"
+    },
+    {
+      "id": "ZCB-RB-0042",
+      "note": "OpenSSL::PKey#sign / #verify with an OpenSSL::Digest (or a digest name) on a key the same file proves is an RSA, EC or DSA key (`key.is_a?(OpenSSL::PKey::RSA)`, `key = OpenSSL::PKey::RSA.new(...)`). Without an options argument RSA signs with OpenSSL's default PKCS#1 v1.5 padding (mode pkcs1v15); with one (`rsa_padding_mode:`) the padding is not read and no mode is set.",
+      "on": "method",
+      "methods": [
+        "sign",
+        "verify"
+      ],
+      "digest": {
+        "pos": 0,
+        "table": "hash",
+        "class": "OpenSSL::Digest"
+      },
+      "receiver": {
+        "table": "pkey_class",
+        "fields": [
+          "family",
+          "primitive",
+          "mode"
+        ]
+      },
+      "options": {
+        "sign": 2,
+        "verify": 3
+      },
+      "asset_type": "algorithm"
     }
   ]
 }

@@ -29,10 +29,10 @@ func rsaKeys(r io.Reader, bits int, priv *rsa.PrivateKey, pub *rsa.PublicKey, d 
 	n := 3072
 	rsa.GenerateKey(r, n)                        // want ZCB-GO-0025|RSA|3072|
 	rsa.GenerateMultiPrimeKey(r, 3, 4096)        // want ZCB-GO-0026|RSA|4096|
-	rsa.SignPKCS1v15(r, priv, crypto.SHA256, d)  // want ZCB-GO-0027|RSA||
-	rsa.SignPSS(r, priv, crypto.SHA256, d, nil)  // want ZCB-GO-0027|RSA||
-	rsa.VerifyPKCS1v15(pub, crypto.SHA256, d, d) // want ZCB-GO-0027|RSA||
-	rsa.VerifyPSS(pub, crypto.SHA256, d, d, nil) // want ZCB-GO-0027|RSA||
+	rsa.SignPKCS1v15(r, priv, crypto.SHA256, d)  // want ZCB-GO-0027|RSA||pkcs1v15 ZCB-GO-0078|SHA-2|256|
+	rsa.SignPSS(r, priv, crypto.SHA256, d, nil)  // want ZCB-GO-0079|RSA||pss ZCB-GO-0078|SHA-2|256|
+	rsa.VerifyPKCS1v15(pub, crypto.SHA256, d, d) // want ZCB-GO-0027|RSA||pkcs1v15 ZCB-GO-0078|SHA-2|256|
+	rsa.VerifyPSS(pub, crypto.SHA256, d, d, nil) // want ZCB-GO-0079|RSA||pss ZCB-GO-0078|SHA-2|256|
 	rsa.EncryptOAEP(nil, r, pub, d, nil)         // want ZCB-GO-0028|RSA||
 	rsa.EncryptOAEPWithOptions(r, pub, d, nil)   // want ZCB-GO-0028|RSA||
 	rsa.DecryptOAEP(nil, r, priv, d, nil)        // want ZCB-GO-0028|RSA||
@@ -60,7 +60,13 @@ func ecKeys(r io.Reader, c elliptic.Curve, priv *ecdsa.PrivateKey, pub *ecdsa.Pu
 	ecdh.P384()                           // want ZCB-GO-0032|ECDH|P-384|
 	ecdh.P521()                           // want ZCB-GO-0032|ECDH|P-521|
 	ecdh.X25519()                         // want ZCB-GO-0033|X25519||
-	hpke.DHKEM(ecdh.X25519())             // want ZCB-GO-0033|X25519||
+	hpke.DHKEM(ecdh.X25519())             // want ZCB-GO-0075|X25519||
+	hpke.DHKEM(ecdh.P256())               // want ZCB-GO-0075|ECDH|P-256|
+	hpke.DHKEM(ecdh.P384())               // want ZCB-GO-0075|ECDH|P-384|
+	hpke.DHKEM(ecdh.P521())               // want ZCB-GO-0075|ECDH|P-521|
+	dh := ecdh.P256()                     // want ZCB-GO-0032|ECDH|P-256|
+	hpke.DHKEM(dh)                        // want ZCB-GO-0075|ECDH|P-256|
+	hpke.DHKEM(curveOf(r))
 }
 
 func edKeys(r io.Reader, pk ed25519.PublicKey, sk ed25519.PrivateKey, m []byte) {

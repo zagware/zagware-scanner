@@ -64,6 +64,39 @@
       "label": "tp",
       "note": "key parameters verified with openssl pkey / ssh blob parsing"
     },
+    "examples/src/bin/limited-client.rs|algorithm|ChaCha20-Poly1305-256": {
+      "label": "tp"
+    },
+    "examples/src/bin/limited-client.rs|algorithm|X25519": {
+      "label": "tp"
+    },
+    "openssl-tests/src/ffdhe.rs|algorithm|AES-128-GCM": {
+      "label": "tp",
+      "note": "the test DHE suite copies the AES-128-GCM bulk cipher of provider::cipher_suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+    },
+    "openssl-tests/src/ffdhe_kx_with_openssl.rs|algorithm|AES-128-GCM": {
+      "label": "tp"
+    },
+    "rustls-aws-lc-rs/benches/benchmarks.rs|algorithm|ECDH-P-256": {
+      "label": "tp",
+      "note": "benchmark provider offers rustls_aws_lc_rs::kx_group::SECP256R1"
+    },
+    "rustls-aws-lc-rs/benches/benchmarks.rs|algorithm|ECDH-P-384": {
+      "label": "tp",
+      "note": "benchmark provider offers rustls_aws_lc_rs::kx_group::SECP384R1"
+    },
+    "rustls-aws-lc-rs/benches/benchmarks.rs|algorithm|ML-KEM-768": {
+      "label": "tp",
+      "note": "benchmarks MLKEM768 key exchange"
+    },
+    "rustls-aws-lc-rs/benches/benchmarks.rs|algorithm|X25519": {
+      "label": "tp",
+      "note": "benchmarks X25519 key exchange"
+    },
+    "rustls-aws-lc-rs/benches/benchmarks.rs|algorithm|X25519MLKEM768": {
+      "label": "tp",
+      "note": "benchmarks X25519MLKEM768 key exchange"
+    },
     "rustls-aws-lc-rs/src/hash.rs|algorithm|SHA-256": {
       "label": "tp"
     },
@@ -106,7 +139,19 @@
     "rustls-aws-lc-rs/src/kx.rs|algorithm|ECDH-P-384": {
       "label": "tp"
     },
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|ML-KEM-1024": {
+      "label": "tp"
+    },
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|ML-KEM-768": {
+      "label": "tp"
+    },
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|SecP256r1MLKEM768": {
+      "label": "tp"
+    },
     "rustls-aws-lc-rs/src/kx.rs|algorithm|X25519": {
+      "label": "tp"
+    },
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|X25519MLKEM768": {
       "label": "tp"
     },
     "rustls-aws-lc-rs/src/lib.rs|algorithm|CSPRNG": {
@@ -423,6 +468,14 @@
     "rustls-test/benches/data/cert-wikipedia.1.der|certificate|ECDSA-P-384": {
       "label": "tp",
       "note": "certificate parameters verified with openssl x509 (key type/size and signature algorithm)"
+    },
+    "rustls-test/tests/api/api.rs|algorithm|X25519MLKEM768": {
+      "label": "tp",
+      "note": "test expects the aws-lc-rs provider to negotiate X25519MLKEM768 for TLS 1.3"
+    },
+    "rustls-test/tests/api/resume.rs|algorithm|X25519MLKEM768": {
+      "label": "tp",
+      "note": "test expects the aws-lc-rs provider to negotiate X25519MLKEM768 for TLS 1.3"
     },
     "test-ca/ecdsa-p256/ca.cert|certificate|ECDSA-P-256": {
       "label": "tp",
@@ -887,23 +940,24 @@
     "rustls-aws-lc-rs/src/verify.rs|algorithm|RSA-3072",
     "rustls-ring/src/ticketer.rs|algorithm|ChaCha20-Poly1305-256",
     "Cargo.lock|library|ring",
-    "Cargo.lock|library|aws-lc-rs"
+    "Cargo.lock|library|aws-lc-rs",
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|ML-KEM-768",
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|ML-KEM-1024",
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|X25519MLKEM768",
+    "rustls-aws-lc-rs/src/kx.rs|algorithm|SecP256r1MLKEM768",
+    "examples/src/bin/limited-client.rs|algorithm|ChaCha20-Poly1305-256",
+    "examples/src/bin/limited-client.rs|algorithm|X25519"
   ],
   "known_misses": [
     {
-      "where": "rustls-aws-lc-rs/src/kx.rs:72",
-      "what": "ML-KEM-768 (aws_lc_rs::kem::ML_KEM_768), plus ML-KEM-1024 at kx.rs:80 and the X25519MLKEM768 / SECP256R1MLKEM768 hybrid groups at kx.rs:41",
-      "why": "no rule for aws_lc_rs::kem; the rust rules only know the ml_kem crate and rustls::kx_group paths"
-    },
-    {
       "where": "rustls/src/versions.rs:41",
       "what": "TLS 1.2 / TLS 1.3 protocol versions (TLS12, TLS13, TLS12_VERSION, TLS13_VERSION)",
-      "why": "ZCB-RS-0009 matches rustls::version::TLS12/TLS13 only at use sites outside the crate; the definitions and *_VERSION statics are not matched"
+      "why": "the definitions live in rustls itself (crate-local paths); matching them would need crate identity from Cargo.toml, so they are left out rather than guessed. ZCB-RS-0009 still matches rustls::version::TLS12/TLS13 passed to with_protocol_versions"
     },
     {
-      "where": "examples/src/bin/limited-client.rs:70",
-      "what": "TLS13_CHACHA20_POLY1305_SHA256 cipher suite and X25519 kx group selected via `use rustls_aws_lc_rs as provider; provider::cipher_suite::...` (also rustls-test/tests/api/crypto.rs:199-206)",
-      "why": "ZCB-RS-0010/0011 are keyed on rustls::cipher_suite / rustls::kx_group; since the providers moved to the rustls-ring / rustls-aws-lc-rs crates those paths no longer match"
+      "where": "rustls-test/tests/api/crypto.rs:199",
+      "what": "TLS13_AES_128_GCM_SHA256 / TLS13_CHACHA20_POLY1305_SHA256 / TLS_ECDHE_RSA_WITH_* suites via `use super::provider::cipher_suite`",
+      "why": "`super::provider` is a test module generated by the rustls_test::provider_ring!/provider_aws_lc_rs! macros in tests/api.rs; macros are never expanded and paths are never resolved across files"
     }
   ]
 }

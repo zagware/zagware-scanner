@@ -522,6 +522,43 @@ Ordered by expected customer value. Each item is independently shippable.
 for auditors. This is the paid-tier differentiator. The OSS scanner produces the CBOM, and the
 platform makes it an inventory a CISO can report from.
 
+### Phase 6 (v3.10.0): accuracy and noise (scanner only)
+
+Driven by the real-world corpus (`tests/realworld/`, [docs/cbom/validation.md](../cbom/validation.md)):
+47 known misses, 4 false positives, and noise (correct but not security-relevant) of 8.3%, 77 of
+whose 107 items are WordPress `md5()` cache keys. No new file formats or languages: that is
+separate coverage work (nginx, Bicep, Swift, framework configuration).
+
+1. **Non-security hashing heuristic for the tokenizer detectors.** One shared implementation
+   over `clike` tokens (`src/zagware_cbom/clike_context.py`), applied to PHP, JavaScript/TypeScript,
+   Java/Kotlin and C#. It follows the Python and Go semantics in
+   [classification.md](../cbom/classification.md#non-security-hashing-heuristic): sinks, the
+   8-hop local-name limit and the credential veto. A digest passed to a function named for a sink
+   (`wp_cache_get($key)`) is a sink use.
+2. **Signature and key-agreement operations.** RSA and ECDSA sign and verify calls with their
+   padding (PKCS#1 v1.5, PSS), and key agreement without an algorithm name of its own
+   (`EVP_PKEY_derive`, `subtle.deriveBits`, `ECDH_compute_key`), in the languages where the
+   corpus misses them.
+3. **Values that are not literals at the call.** Same-file constants in Python; static final
+   fields and literal concatenation (`"HmacSHA" + 256`) in Java; algorithm tables (a dict, array or
+   object literal of algorithm names) whose entries reach a crypto call in the same file. Never
+   across files.
+4. **References rather than calls.** Hash and curve classes passed as values (`hashes.SHA256`,
+   `ec.SECP256K1`, `OpenSSL::Digest::SHA256`, Go `crypto.SHA256`), and Go `crypto/mlkem` types.
+5. **Missing libraries in supported languages.** `filippo.io/hpke` (Go), `aws_lc_rs::kem` (Rust),
+   ROTP (Ruby), Laravel's `cipher` setting (PHP), Node `createPrivateKey`/`createSecretKey`.
+6. **C: ECDH versus ECDSA.** An EC key used for key agreement (`SSL_CTX_set_tmp_ecdh`,
+   `EVP_PKEY_derive`, `ECDH_compute_key`) is reported as ECDH, not ECDSA. This removes 3 of the 4
+   false positives.
+7. **IaC within supported formats.** ARM resources nested in `Microsoft.Resources/deployments`,
+   `languageVersion` 2.0 symbolic-name resources, Terraform `tls_private_key`, and MySQL/PostgreSQL
+   SSL enforcement switched off.
+
+Acceptance: the corpus check passes; precision stays at or above 99.5%; every fixed known miss
+moves to `must_find`; every new asset is labelled by reading its code; and the harness reports
+how much `tp-nonsecurity` noise is still shown above INFO. The demo repository's 52 scenarios
+still match.
+
 ---
 
 ## 8. Decisions to record (ADR-style, decide before or during the phase noted)

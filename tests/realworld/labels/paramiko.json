@@ -9,6 +9,30 @@
     "paramiko/ecdsakey.py|algorithm|ECDSA": {
       "label": "tp"
     },
+    "paramiko/ecdsakey.py|algorithm|ECDSA-P-256": {
+      "label": "tp",
+      "note": "_ECDSACurve(ec.SECP256R1, 'nistp256'): supported ecdsa-sha2-nistp256 keys (:105)"
+    },
+    "paramiko/ecdsakey.py|algorithm|ECDSA-P-384": {
+      "label": "tp",
+      "note": "_ECDSACurve(ec.SECP384R1, 'nistp384') (:106)"
+    },
+    "paramiko/ecdsakey.py|algorithm|ECDSA-P-521": {
+      "label": "tp",
+      "note": "_ECDSACurve(ec.SECP521R1, 'nistp521') (:107)"
+    },
+    "paramiko/ecdsakey.py|algorithm|SHA-256": {
+      "label": "tp",
+      "note": "RFC 5656 signature hash for curves <= 256 bits (hash_object = hashes.SHA256, :59)"
+    },
+    "paramiko/ecdsakey.py|algorithm|SHA-384": {
+      "label": "tp",
+      "note": "RFC 5656 signature hash for curves <= 384 bits (:61)"
+    },
+    "paramiko/ecdsakey.py|algorithm|SHA-512": {
+      "label": "tp",
+      "note": "RFC 5656 signature hash for larger curves (:63)"
+    },
     "paramiko/ed25519key.py|algorithm|Ed25519": {
       "label": "tp"
     },
@@ -64,9 +88,17 @@
     "paramiko/packet.py|algorithm|HMAC": {
       "label": "tp"
     },
+    "paramiko/pkey.py|algorithm|3DES-CBC": {
+      "label": "tp",
+      "note": "_CIPHER_TABLE DES-EDE3-CBC (TripleDES, modes.CBC) decrypts legacy PEM private keys (:141, used at :649-655)"
+    },
     "paramiko/pkey.py|algorithm|AES": {
       "label": "tp",
       "note": "OpenSSH private-key decryption; mode comes from the cipher table, so no mode is right"
+    },
+    "paramiko/pkey.py|algorithm|AES-CBC": {
+      "label": "tp",
+      "note": "_CIPHER_TABLE AES-128/256-CBC decrypts legacy PEM private keys (:129, :135)"
     },
     "paramiko/pkey.py|algorithm|MD5": {
       "label": "tp",
@@ -81,6 +113,18 @@
     "paramiko/rsakey.py|algorithm|RSA": {
       "label": "tp"
     },
+    "paramiko/rsakey.py|algorithm|RSA-PKCS1V15": {
+      "label": "tp",
+      "note": "self.key.sign(..., padding=padding.PKCS1v15(), ...) and key.verify(..., padding.PKCS1v15(), ...) for ssh-rsa / rsa-sha2-* (:143, :171)"
+    },
+    "paramiko/rsakey.py|algorithm|SHA-256": {
+      "label": "tp",
+      "note": "HASHES['rsa-sha2-256'] = hashes.SHA256: RSA signature hash (:43)"
+    },
+    "paramiko/rsakey.py|algorithm|SHA-512": {
+      "label": "tp",
+      "note": "HASHES['rsa-sha2-512'] = hashes.SHA512: RSA signature hash (:45)"
+    },
     "paramiko/sftp_server.py|algorithm|MD5": {
       "label": "tp-nonsecurity",
       "note": "SFTP check-file extension: file checksum offered to the client, not a security control"
@@ -88,6 +132,22 @@
     "paramiko/sftp_server.py|algorithm|SHA-1": {
       "label": "tp-nonsecurity",
       "note": "SFTP check-file extension: file checksum offered to the client, not a security control"
+    },
+    "paramiko/transport.py|algorithm|3DES-CBC": {
+      "label": "tp",
+      "note": "SSH cipher table 3des-cbc (TripleDES, modes.CBC) (:267), built in _get_engine (:1911)"
+    },
+    "paramiko/transport.py|algorithm|AES-CBC": {
+      "label": "tp",
+      "note": "SSH cipher table aes128/192/256-cbc (:249-262)"
+    },
+    "paramiko/transport.py|algorithm|AES-CTR": {
+      "label": "tp",
+      "note": "SSH cipher table aes128/192/256-ctr (:231-244)"
+    },
+    "paramiko/transport.py|algorithm|AES-GCM": {
+      "label": "tp",
+      "note": "SSH cipher table aes128/256-gcm@openssh.com (aead.AESGCM, :273, :280)"
     },
     "paramiko/transport.py|algorithm|HMAC-MD5": {
       "label": "tp",
@@ -281,23 +341,17 @@
     "paramiko/hostkeys.py|algorithm|HMAC-SHA-1",
     "paramiko/pkey.py|algorithm|bcrypt",
     "tests/_support/rsa.key|related-crypto-material|RSA-1024",
-    "tests/test_packetizer.py|algorithm|AES-CBC"
+    "tests/test_packetizer.py|algorithm|AES-CBC",
+    "paramiko/transport.py|algorithm|3DES-CBC",
+    "paramiko/transport.py|algorithm|AES-CTR",
+    "paramiko/transport.py|algorithm|AES-GCM",
+    "paramiko/rsakey.py|algorithm|RSA-PKCS1V15"
   ],
   "known_misses": [
-    {
-      "where": "paramiko/transport.py:231",
-      "what": "SSH cipher table: aes128/192/256-ctr, aes128/192/256-cbc, 3des-cbc (algorithms.AES / TripleDES with modes.CTR/CBC) and aes128/256-gcm (aead.AESGCM, :273)",
-      "why": "algorithm classes stored as dict values ({\"class\": algorithms.AES, \"mode\": modes.CTR}) are not calls, so the Python detector never sees them; 3DES-CBC (weak) is missed entirely"
-    },
     {
       "where": "paramiko/kex_group14.py:42",
       "what": "finite-field DH (MODP group 14, 2048-bit) via pow(G, x, P); likewise kex_group16.py and kex_gex.py",
       "why": "hand-rolled modular exponentiation with a literal prime is not recognised as DH"
-    },
-    {
-      "where": "paramiko/rsakey.py:171",
-      "what": "RSA PKCS#1 v1.5 signing (key.sign(data, padding.PKCS1v15(), hash))",
-      "why": "no rule for RSA sign/verify with padding objects"
     }
   ]
 }

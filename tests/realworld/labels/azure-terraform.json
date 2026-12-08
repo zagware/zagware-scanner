@@ -2,6 +2,10 @@
  "repo": "azure-terraform",
  "commit": "cbd9676cb077290eda88c354f8d1fdcbf53e6c50",
  "assets": {
+  "quickstart/101-attestation-provider/main.tf|related-crypto-material|RSA-4096": {
+   "label": "tp",
+   "note": "tls_private_key algorithm = \"RSA\", rsa_bits = 4096 (line 17-18): generated private key"
+  },
   "quickstart/101-azure-storage-account/main.tf|protocol|TLS 1.2": {
    "label": "tp"
   },
@@ -14,11 +18,19 @@
   "quickstart/101-front-door-standard-premium/app-service.tf|protocol|TLS 1.2": {
    "label": "tp"
   },
+  "quickstart/101-nat-gateway-v2-create/ssh.tf|related-crypto-material|RSA-4096": {
+   "label": "tp",
+   "note": "tls_private_key algorithm = \"RSA\", rsa_bits = 4096 (line 2-3): SSH key"
+  },
   "quickstart/101-standard-service-endpoint-storage/main.tf|protocol|TLS 1.2": {
    "label": "tp"
   },
   "quickstart/201-confidential-vm/main.tf|algorithm|RSA-2048": {
    "label": "tp"
+  },
+  "quickstart/201-confidential-vm/main.tf|related-crypto-material|RSA-4096": {
+   "label": "tp",
+   "note": "tls_private_key algorithm = \"RSA\", rsa_bits = 4096 (line 118-119): VM SSH key"
   },
   "quickstart/201-function-app/main.tf|protocol|TLS 1.2": {
    "label": "tp"
@@ -26,24 +38,32 @@
   "quickstart/201-vm-disk-encryption-extension/main.tf|algorithm|RSA-2048": {
    "label": "tp"
   },
+  "quickstart/201-vm-disk-encryption-extension/main.tf|related-crypto-material|RSA-4096": {
+   "label": "tp",
+   "note": "tls_private_key algorithm = \"RSA\", rsa_bits = 4096 (line 150-151): VM SSH key"
+  },
   "quickstart/201-vmss-disk-encryption-extension/main.tf|algorithm|RSA-3072": {
    "label": "tp"
+  },
+  "quickstart/201-web-app-postgres-keyvault/mysql.tf|protocol|TLS 1.0": {
+   "label": "tp",
+   "note": "azurerm_mysql_server ssl_minimal_tls_version_enforced = \"TLSEnforcementDisabled\" (line 15, with ssl_enforcement_enabled = false): no minimum TLS, TLS 1.0 accepted (plaintext too, not representable)"
   }
  },
  "must_find": [
   "quickstart/201-vmss-disk-encryption-extension/main.tf|algorithm|RSA-3072",
-  "quickstart/101-azure-storage-account/main.tf|protocol|TLS 1.2"
+  "quickstart/101-azure-storage-account/main.tf|protocol|TLS 1.2",
+  "quickstart/101-attestation-provider/main.tf|related-crypto-material|RSA-4096",
+  "quickstart/101-nat-gateway-v2-create/ssh.tf|related-crypto-material|RSA-4096",
+  "quickstart/201-confidential-vm/main.tf|related-crypto-material|RSA-4096",
+  "quickstart/201-vm-disk-encryption-extension/main.tf|related-crypto-material|RSA-4096",
+  "quickstart/201-web-app-postgres-keyvault/mysql.tf|protocol|TLS 1.0"
  ],
  "known_misses": [
   {
-   "where": "quickstart/101-attestation-provider/main.tf:14",
-   "what": "tls_private_key RSA 4096 (also 101-nat-gateway-v2-create/ssh.tf:1, 201-confidential-vm/main.tf:117, 201-vm-disk-encryption-extension/main.tf:149)",
-   "why": "hashicorp/tls resources (tls_private_key algorithm/rsa_bits/ecdsa_curve) are not in rules/iac.json"
-  },
-  {
    "where": "quickstart/201-web-app-postgres-keyvault/mysql.tf:14",
-   "what": "azurerm_mysql_server with ssl_enforcement_enabled = false / ssl_minimal_tls_version_enforced = \"TLSEnforcementDisabled\" (plaintext MySQL allowed)",
-   "why": "ZCB-IAC-0014 maps TLS version values only; the disabled value reports nothing"
+   "what": "azurerm_mysql_server ssl_enforcement_enabled = false (unencrypted MySQL connections accepted)",
+   "why": "plaintext allowed is a configuration finding, not a cryptographic asset (no family for it; KICS reports SSL enforcement disabled). Only the TLS part is inventoried: TLSEnforcementDisabled -> TLS 1.0 (ZCB-IAC-0022)"
   }
  ]
 }

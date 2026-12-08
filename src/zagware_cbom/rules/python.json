@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Zagware CBOM Python detector rules (docs/specs/cbom.md section 7, Phase 2). A rule maps fully-qualified symbols (after import-alias resolution and the 'aliases' prefix rewrite) to a detection. 'on': call (default) and/or ref (a Name/Attribute not in call position). 'self' looks the matched symbol up in a table; 'args' read a positional index ('pos') and/or keyword ('kw'), resolve literals, lists of literals and symbols through a table (or take an int literal as 'value' when no table is named), and copy 'fields' (target <- entry field) into the detection; 'default' applies when the argument is absent. Later extractors override earlier ones. A detection without a family is dropped. Rule ids are stable and never reused.",
+  "about": "Zagware CBOM Python detector rules (docs/specs/cbom.md section 7, Phase 2). A rule maps fully-qualified symbols (after import-alias resolution and the 'aliases' prefix rewrite) to a detection. 'on': call (default) and/or ref (a Name/Attribute not in call position; never a type check, comparison operand or annotation). 'ref_in' limits a ref rule to a call argument ('argument') or a dict-literal value ('dict_value'); 'siblings' then reads the dict's other values through a table and copies 'fields'. 'within' (method name -> fields) makes a call count only as a direct argument of '<receiver>.<method>(...)', setting those fields. 'self' looks the matched symbol up in a table; 'args' read a positional index ('pos') and/or keyword ('kw'), resolve literals, lists of literals and symbols through a table (or take an int literal as 'value' when no table is named), also through a same-file constant (a name assigned once, or 'Class.NAME' of a class body), and copy 'fields' (target <- entry field) into the detection; 'default' applies when the argument is absent. Later extractors override earlier ones. A detection without a family is dropped. Rule ids are stable and never reused.",
   "attribution": "API coverage cross-checked against the pyca/cryptography detection categories of sonar-cryptography (https://github.com/cbomkit/sonar-cryptography, Apache-2.0); no rule code or mapping tables were copied.",
   "aliases": {
     "Cryptodome": "Crypto",
@@ -1284,7 +1284,11 @@
     },
     {
       "id": "ZCB-PY-0026",
-      "note": "cryptography hashes.* algorithm objects.",
+      "note": "cryptography hashes.* algorithm objects, called or passed as a class reference (pyjwt's `SHA256 = hashes.SHA256`, paramiko's `{\"rsa-sha2-256\": hashes.SHA256}`). A reference under a key naming HMAC is reported as HMAC with that digest.",
+      "on": [
+        "call",
+        "ref"
+      ],
       "symbols": [
         "cryptography.hazmat.primitives.hashes.MD5",
         "cryptography.hazmat.primitives.hashes.SHA1",
@@ -2194,6 +2198,141 @@
       "primitive": "kem",
       "family": "ML-KEM",
       "parameter": "1024"
+    },
+    {
+      "id": "ZCB-PY-0077",
+      "note": "cryptography RSA padding.PSS(...): RSASSA-PSS exists only for RSA signatures (sign/verify).",
+      "symbols": [
+        "cryptography.hazmat.primitives.asymmetric.padding.PSS"
+      ],
+      "asset_type": "algorithm",
+      "primitive": "signature",
+      "family": "RSA",
+      "mode": "pss"
+    },
+    {
+      "id": "ZCB-PY-0078",
+      "note": "cryptography RSA padding.OAEP(...): RSA encryption.",
+      "symbols": [
+        "cryptography.hazmat.primitives.asymmetric.padding.OAEP"
+      ],
+      "asset_type": "algorithm",
+      "primitive": "pke",
+      "family": "RSA"
+    },
+    {
+      "id": "ZCB-PY-0079",
+      "note": "cryptography RSA padding.PKCS1v15() passed straight to key.sign/verify/recover_data_from_signature (PKCS#1 v1.5 signature) or key.encrypt/decrypt (RSA encryption). Anywhere else it is not reported: the padding alone does not say which.",
+      "symbols": [
+        "cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15"
+      ],
+      "asset_type": "algorithm",
+      "family": "RSA",
+      "within": {
+        "sign": {"primitive": "signature", "mode": "pkcs1v15"},
+        "verify": {"primitive": "signature", "mode": "pkcs1v15"},
+        "recover_data_from_signature": {"primitive": "signature", "mode": "pkcs1v15"},
+        "encrypt": {"primitive": "pke"},
+        "decrypt": {"primitive": "pke"}
+      }
+    },
+    {
+      "id": "ZCB-PY-0080",
+      "note": "cryptography EC curve classes passed as a call argument without being instantiated (pyjwt's `ECAlgorithm(ECAlgorithm.SHA256, SECP256K1)`, paramiko's `_ECDSACurve(ec.SECP256R1, \"nistp256\")`): reported as ECDSA on that curve, like ec.generate_private_key.",
+      "on": [
+        "ref"
+      ],
+      "ref_in": "argument",
+      "symbols": [
+        "cryptography.hazmat.primitives.asymmetric.ec.SECP192R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECP224R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECP256R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECP384R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECP521R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECP256K1",
+        "cryptography.hazmat.primitives.asymmetric.ec.BrainpoolP256R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.BrainpoolP384R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.BrainpoolP512R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT163K1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT163R2",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT233K1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT233R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT283K1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT283R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT409K1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT409R1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT571K1",
+        "cryptography.hazmat.primitives.asymmetric.ec.SECT571R1"
+      ],
+      "asset_type": "algorithm",
+      "primitive": "signature",
+      "family": "ECDSA",
+      "self": {
+        "table": "ec_curve",
+        "fields": [
+          "parameter"
+        ]
+      }
+    },
+    {
+      "id": "ZCB-PY-0081",
+      "note": "cryptography ciphers.algorithms classes stored as a value of a dict literal (an algorithm table, paramiko's `{\"class\": algorithms.AES, \"mode\": modes.CTR}`); the mode comes from a modes.* class among the same dict's values.",
+      "on": [
+        "ref"
+      ],
+      "ref_in": "dict_value",
+      "symbols": [
+        "cryptography.hazmat.primitives.ciphers.algorithms.AES",
+        "cryptography.hazmat.primitives.ciphers.algorithms.AES128",
+        "cryptography.hazmat.primitives.ciphers.algorithms.AES256",
+        "cryptography.hazmat.primitives.ciphers.algorithms.TripleDES",
+        "cryptography.hazmat.primitives.ciphers.algorithms.Blowfish",
+        "cryptography.hazmat.primitives.ciphers.algorithms.CAST5",
+        "cryptography.hazmat.primitives.ciphers.algorithms.RC2",
+        "cryptography.hazmat.primitives.ciphers.algorithms.ARC4",
+        "cryptography.hazmat.primitives.ciphers.algorithms.ChaCha20"
+      ],
+      "asset_type": "algorithm",
+      "self": {
+        "table": "cipher_algorithm",
+        "fields": [
+          "family",
+          "primitive",
+          "parameter"
+        ]
+      },
+      "siblings": {
+        "table": "cipher_mode",
+        "fields": [
+          "mode"
+        ]
+      }
+    },
+    {
+      "id": "ZCB-PY-0082",
+      "note": "cryptography ciphers.aead classes stored as a value of a dict literal (an algorithm table, paramiko's `{\"class\": aead.AESGCM}`).",
+      "on": [
+        "ref"
+      ],
+      "ref_in": "dict_value",
+      "symbols": [
+        "cryptography.hazmat.primitives.ciphers.aead.AESGCM",
+        "cryptography.hazmat.primitives.ciphers.aead.AESCCM",
+        "cryptography.hazmat.primitives.ciphers.aead.AESOCB3",
+        "cryptography.hazmat.primitives.ciphers.aead.AESSIV",
+        "cryptography.hazmat.primitives.ciphers.aead.AESGCMSIV",
+        "cryptography.hazmat.primitives.ciphers.aead.ChaCha20Poly1305"
+      ],
+      "asset_type": "algorithm",
+      "self": {
+        "table": "aead",
+        "fields": [
+          "family",
+          "primitive",
+          "parameter",
+          "mode"
+        ]
+      }
     }
   ]
 }

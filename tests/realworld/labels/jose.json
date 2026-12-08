@@ -22,8 +22,20 @@
       "label": "tp-nonsecurity",
       "note": "the lockfile's root package is jose itself; true but not a third-party dependency"
     },
+    "src/key/generate_secret.ts|algorithm|AES-GCM": {
+      "label": "tp",
+      "note": "generateSecret: switch assigns algorithm = { name: 'AES-GCM', length } (:123), passed to subtle.generateKey (:130)"
+    },
+    "src/key/generate_secret.ts|algorithm|AES-KW": {
+      "label": "tp",
+      "note": "generateSecret: switch assigns algorithm = { name: 'AES-KW', length } (:112), passed to subtle.generateKey (:130)"
+    },
     "src/key/generate_secret.ts|algorithm|CSPRNG": {
       "label": "tp"
+    },
+    "src/key/generate_secret.ts|algorithm|HMAC": {
+      "label": "tp",
+      "note": "generateSecret: switch assigns algorithm = { name: 'HMAC', hash: `SHA-${n}` } (:99), passed to subtle.generateKey (:130)"
     },
     "src/lib/content_encryption.ts|algorithm|AES-CBC": {
       "label": "tp"
@@ -42,11 +54,51 @@
       "label": "tp",
       "note": "random-key HMAC used for a timing-safe tag comparison in A*CBC-HS* decryption"
     },
+    "src/lib/jwe_algorithms.ts|algorithm|AES-CBC": {
+      "label": "tp",
+      "note": "JWE algorithm table: contentEncryption() { name: cbc ? 'AES-CBC' : 'AES-GCM', length } (:168), A*CBC-HS* content encryption"
+    },
+    "src/lib/jwe_algorithms.ts|algorithm|AES-GCM": {
+      "label": "tp",
+      "note": "JWE algorithm table: { name: gcm ? 'AES-GCM' : 'AES-KW', length } (:101) and content encryption { name: cbc ? 'AES-CBC' : 'AES-GCM' } (:168)"
+    },
+    "src/lib/jwe_algorithms.ts|algorithm|AES-KW": {
+      "label": "tp",
+      "note": "JWE algorithm table: aeskw() { name: gcm ? 'AES-GCM' : 'AES-KW', length: bits } (:101), A*KW key wrapping"
+    },
+    "src/lib/jwe_algorithms.ts|algorithm|ECDH": {
+      "label": "tp",
+      "note": "JWE algorithm table: ecdh() resolve returns { name: 'ECDH', namedCurve: crv } (:87), ECDH-ES"
+    },
+    "src/lib/jwe_algorithms.ts|algorithm|RSA": {
+      "label": "tp",
+      "note": "JWE algorithm table: rsaes() subtle { name: 'RSA-OAEP', hash } (:68), RSA-OAEP key encryption"
+    },
+    "src/lib/jws_algorithms.ts|algorithm|ECDSA": {
+      "label": "tp",
+      "note": "JWS algorithm table: ecdsa() { name: 'ECDSA', namedCurve } / { name: 'ECDSA', hash } (:44-45), ES256/384/512"
+    },
+    "src/lib/jws_algorithms.ts|algorithm|HMAC": {
+      "label": "tp",
+      "note": "JWS algorithm table: hmac() { name: 'HMAC', hash: `SHA-${bits}` } (:21), HS256/384/512"
+    },
+    "src/lib/jws_algorithms.ts|algorithm|RSA-PKCS1V15": {
+      "label": "tp",
+      "note": "JWS algorithm table: rsa() const name = saltLength ? 'RSA-PSS' : 'RSASSA-PKCS1-v1_5'; { name, hash } (:28), RS256/384/512 via subtle.sign in jws_sign.ts"
+    },
+    "src/lib/jws_algorithms.ts|algorithm|RSA-PSS": {
+      "label": "tp",
+      "note": "JWS algorithm table: rsa() with saltLength, { name, hash } (:28), PS256/384/512"
+    },
     "src/lib/key_management.ts|algorithm|AES-KW": {
       "label": "tp"
     },
     "src/lib/key_management.ts|algorithm|CSPRNG": {
       "label": "tp"
+    },
+    "src/lib/key_management.ts|algorithm|ECDH": {
+      "label": "tp",
+      "note": "ECDH-ES: subtle.deriveBits({ name: publicKey.algorithm.name, public: publicKey }, ...) (:191); EC or X25519 key agreement"
     },
     "src/lib/key_management.ts|algorithm|HMAC-SHA-256": {
       "label": "tp-nonsecurity",
@@ -124,6 +176,10 @@
     "test/jwe/integrated_encryption.test.ts|algorithm|CSPRNG": {
       "label": "tp"
     },
+    "test/jwe/integrated_encryption.test.ts|algorithm|ECDH-P-256": {
+      "label": "tp",
+      "note": "test algorithm entry subtle: { name: 'ECDH', namedCurve: 'P-256' } (:47) for an HPKE-style integrated encryption test"
+    },
     "test/jwe/zip.test.ts|algorithm|AES-256-GCM": {
       "label": "tp"
     },
@@ -170,18 +226,23 @@
     "src/lib/key_management.ts|algorithm|AES-KW",
     "src/lib/key_management.ts|algorithm|PBKDF2",
     "tap/fixtures.ts|related-crypto-material|ML-DSA-65",
-    "test/jwe/flattened.encrypt.test.ts|algorithm|ECDH-P-256"
+    "test/jwe/flattened.encrypt.test.ts|algorithm|ECDH-P-256",
+    "src/lib/jws_algorithms.ts|algorithm|RSA-PKCS1V15",
+    "src/lib/jws_algorithms.ts|algorithm|RSA-PSS",
+    "src/lib/jws_algorithms.ts|algorithm|ECDSA",
+    "src/lib/key_management.ts|algorithm|ECDH",
+    "src/key/generate_secret.ts|algorithm|AES-KW"
   ],
   "known_misses": [
     {
       "where": "src/lib/jws_sign.ts:99",
-      "what": "crypto.subtle.sign(...) for every JWS algorithm (RSASSA-PKCS1-v1_5, RSA-PSS, ECDSA, Ed25519, ML-DSA); verify at jws_verify.ts:179",
-      "why": "the algorithm object is built in src/lib/jws_algorithms.ts:27-55 and passed as a variable; the JS detector only resolves inline literals"
+      "what": "crypto.subtle.sign(entry.signing, ...) (verify at jws_verify.ts:179) is not linked to its algorithm; the table in jws_algorithms.ts is now reported where it is written (RSASSA-PKCS1-v1_5, RSA-PSS, ECDSA, HMAC), but its Ed25519 ({ name: 'Ed25519' } has no parameter member) and ML-DSA (`ML-DSA-${n}` template) entries are not",
+      "why": "values never cross files; a name-only object or a template name is too weak a signal outside a subtle.* call"
     },
     {
       "where": "src/lib/key_management.ts:191",
-      "what": "ECDH-ES / X25519 key agreement (subtle.deriveBits)",
-      "why": "algorithm parameter is a variable; no ECDH asset in src/"
+      "what": "ECDH-ES with an X25519 key is reported as ECDH (the curve comes from the key at runtime)",
+      "why": "deriveBits({ name: publicKey.algorithm.name, public }) only proves EC/X key agreement"
     },
     {
       "where": "src/lib/content_encryption.ts:73",

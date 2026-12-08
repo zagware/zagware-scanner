@@ -1,224 +1,235 @@
 {
- "repo": "ruby-jwt",
- "commit": "2651e5f9ba39c6d84c8363fb281e4f803d465f66",
- "assets": {
-  "bin/smoke.rb|algorithm|HMAC-SHA-256": {
-   "label": "tp"
+  "repo": "ruby-jwt",
+  "commit": "2651e5f9ba39c6d84c8363fb281e4f803d465f66",
+  "assets": {
+    "bin/smoke.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp"
+    },
+    "lib/jwt/jwa/ecdsa.rb|algorithm|ECDSA": {
+      "label": "tp"
+    },
+    "lib/jwt/jwa/hmac.rb|algorithm|HMAC": {
+      "label": "tp"
+    },
+    "lib/jwt/jwa/hmac.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp",
+      "note": "HS256 registered with OpenSSL::Digest::SHA256 (:39)"
+    },
+    "lib/jwt/jwa/hmac.rb|algorithm|HMAC-SHA-384": {
+      "label": "tp",
+      "note": "HS384 registered with OpenSSL::Digest::SHA384 (:40)"
+    },
+    "lib/jwt/jwa/hmac.rb|algorithm|HMAC-SHA-512": {
+      "label": "tp",
+      "note": "HS512 registered with OpenSSL::Digest::SHA512 (:41)"
+    },
+    "lib/jwt/jwa/ps.rb|algorithm|RSA-PSS": {
+      "label": "tp",
+      "note": "PS256/384/512: signing_key.sign_pss / verification_key.verify_pss (:19, :25)"
+    },
+    "lib/jwt/jwa/rsa.rb|algorithm|RSA-PKCS1V15": {
+      "label": "tp",
+      "note": "RS256/384/512: signing_key.sign / verification_key.verify(OpenSSL::Digest.new(digest), ...) without options on a key checked is_a?(OpenSSL::PKey::RSA) (:15-25): OpenSSL's default PKCS#1 v1.5 padding"
+    },
+    "lib/jwt/jwk/ec.rb|algorithm|ECDSA": {
+      "label": "tp"
+    },
+    "lib/jwt/jwk/ec.rb|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "lib/jwt/jwk/hmac.rb|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "lib/jwt/jwk/rsa.rb|algorithm|RSA": {
+      "label": "tp"
+    },
+    "lib/jwt/jwk/rsa.rb|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "lib/jwt/jwk/thumbprint.rb|algorithm|SHA-256": {
+      "label": "tp"
+    },
+    "spec/fixtures/keys/ec256-private-v2.pem|related-crypto-material|ECDSA-P-256": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec256-private.pem|related-crypto-material|ECDSA-P-256": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec256-public-v2.pem|related-crypto-material|ECDSA-P-256": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec256-public.pem|related-crypto-material|ECDSA-P-256": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec256k-private.pem|related-crypto-material|ECDSA-secp256k1": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec256k-public.pem|related-crypto-material|ECDSA-secp256k1": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec384-private.pem|related-crypto-material|ECDSA-P-384": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec384-public.pem|related-crypto-material|ECDSA-P-384": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec512-private.pem|related-crypto-material|ECDSA-P-521": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/ec512-public.pem|related-crypto-material|ECDSA-P-521": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/rsa-2048-private.pem|related-crypto-material|RSA-2048": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/rsa-2048-public.pem|related-crypto-material|RSA-2048": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/fixtures/keys/rsa-2048-wrong-public.pem|related-crypto-material|RSA-2048": {
+      "label": "tp",
+      "note": "key parameters verified with openssl pkey / ssh blob parsing"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|CSPRNG": {
+      "label": "tp"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|ECDSA": {
+      "label": "tp"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|ECDSA-P-256": {
+      "label": "tp"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|HMAC-SHA-512": {
+      "label": "tp"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|JWT-none": {
+      "label": "tp"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|RSA": {
+      "label": "tp"
+    },
+    "spec/integration/readme_examples_spec.rb|algorithm|RSA-2048": {
+      "label": "tp"
+    },
+    "spec/jwt/claims/not_before_spec.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp"
+    },
+    "spec/jwt/concurrent_encode_decode_spec.rb|algorithm|ECDSA": {
+      "label": "tp"
+    },
+    "spec/jwt/concurrent_encode_decode_spec.rb|algorithm|ECDSA-P-256": {
+      "label": "tp"
+    },
+    "spec/jwt/encoded_token_spec.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp"
+    },
+    "spec/jwt/jwa/ecdsa_spec.rb|algorithm|ECDSA": {
+      "label": "tp"
+    },
+    "spec/jwt/jwa/ecdsa_spec.rb|algorithm|ECDSA-P-384": {
+      "label": "tp"
+    },
+    "spec/jwt/jwa/hmac_spec.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp"
+    },
+    "spec/jwt/jwa/hmac_spec.rb|related-crypto-material|Ed25519": {
+      "label": "fp",
+      "note": "'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGb9 user@host' is a truncated fake key (2-byte key blob) used as negative test input; not an Ed25519 key"
+    },
+    "spec/jwt/jwa/ps_spec.rb|algorithm|RSA-1536": {
+      "label": "tp"
+    },
+    "spec/jwt/jwa/rsa_spec.rb|algorithm|RSA-1024": {
+      "label": "tp"
+    },
+    "spec/jwt/jwa/rsa_spec.rb|algorithm|RSA-2048": {
+      "label": "tp"
+    },
+    "spec/jwt/jwk/decode_with_jwk_spec.rb|algorithm|SHA-1": {
+      "label": "tp-nonsecurity",
+      "note": "x5t: SHA-1 certificate thumbprint used as a key identifier (RFC 7515 4.1.7)"
+    },
+    "spec/jwt/jwk/ec_spec.rb|algorithm|ECDSA": {
+      "label": "tp"
+    },
+    "spec/jwt/jwk/ec_spec.rb|algorithm|ECDSA-P-256": {
+      "label": "tp"
+    },
+    "spec/jwt/jwk/ec_spec.rb|algorithm|ECDSA-secp256k1": {
+      "label": "tp"
+    },
+    "spec/jwt/jwk/rsa_spec.rb|algorithm|RSA-2048": {
+      "label": "tp"
+    },
+    "spec/jwt/jwk/rsa_spec.rb|algorithm|SHA-512": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|ECDSA": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|ECDSA-P-256": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|ECDSA-P-384": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|ECDSA-secp256k1": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|HMAC-SHA-384": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|HMAC-SHA-512": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|JWT-none": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|RSA": {
+      "label": "tp"
+    },
+    "spec/jwt/jwt_spec.rb|algorithm|RSA-PSS": {
+      "label": "tp",
+      "note": "test verifies a PS* token with rsa_public.verify_pss (:191)"
+    },
+    "spec/jwt/token_spec.rb|algorithm|HMAC-SHA-256": {
+      "label": "tp"
+    },
+    "spec/jwt/token_spec.rb|algorithm|RSA-2048": {
+      "label": "tp"
+    },
+    "spec/jwt/x5c_key_finder_spec.rb|algorithm|RSA": {
+      "label": "tp"
+    },
+    "spec/jwt/x5c_key_finder_spec.rb|algorithm|RSA-2048": {
+      "label": "tp"
+    }
   },
-  "lib/jwt/jwa/ecdsa.rb|algorithm|ECDSA": {
-   "label": "tp"
-  },
-  "lib/jwt/jwa/hmac.rb|algorithm|HMAC": {
-   "label": "tp"
-  },
-  "lib/jwt/jwk/ec.rb|algorithm|ECDSA": {
-   "label": "tp"
-  },
-  "lib/jwt/jwk/ec.rb|algorithm|SHA-256": {
-   "label": "tp"
-  },
-  "lib/jwt/jwk/hmac.rb|algorithm|SHA-256": {
-   "label": "tp"
-  },
-  "lib/jwt/jwk/rsa.rb|algorithm|RSA": {
-   "label": "tp"
-  },
-  "lib/jwt/jwk/rsa.rb|algorithm|SHA-256": {
-   "label": "tp"
-  },
-  "lib/jwt/jwk/thumbprint.rb|algorithm|SHA-256": {
-   "label": "tp"
-  },
-  "spec/fixtures/keys/ec256-private-v2.pem|related-crypto-material|ECDSA-P-256": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec256-private.pem|related-crypto-material|ECDSA-P-256": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec256-public-v2.pem|related-crypto-material|ECDSA-P-256": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec256-public.pem|related-crypto-material|ECDSA-P-256": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec256k-private.pem|related-crypto-material|ECDSA-secp256k1": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec256k-public.pem|related-crypto-material|ECDSA-secp256k1": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec384-private.pem|related-crypto-material|ECDSA-P-384": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec384-public.pem|related-crypto-material|ECDSA-P-384": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec512-private.pem|related-crypto-material|ECDSA-P-521": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/ec512-public.pem|related-crypto-material|ECDSA-P-521": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/rsa-2048-private.pem|related-crypto-material|RSA-2048": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/rsa-2048-public.pem|related-crypto-material|RSA-2048": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/fixtures/keys/rsa-2048-wrong-public.pem|related-crypto-material|RSA-2048": {
-   "label": "tp",
-   "note": "key parameters verified with openssl pkey / ssh blob parsing"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|CSPRNG": {
-   "label": "tp"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|ECDSA": {
-   "label": "tp"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|ECDSA-P-256": {
-   "label": "tp"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|HMAC-SHA-256": {
-   "label": "tp"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|HMAC-SHA-512": {
-   "label": "tp"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|JWT-none": {
-   "label": "tp"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|RSA": {
-   "label": "tp"
-  },
-  "spec/integration/readme_examples_spec.rb|algorithm|RSA-2048": {
-   "label": "tp"
-  },
-  "spec/jwt/claims/not_before_spec.rb|algorithm|HMAC-SHA-256": {
-   "label": "tp"
-  },
-  "spec/jwt/concurrent_encode_decode_spec.rb|algorithm|ECDSA": {
-   "label": "tp"
-  },
-  "spec/jwt/concurrent_encode_decode_spec.rb|algorithm|ECDSA-P-256": {
-   "label": "tp"
-  },
-  "spec/jwt/encoded_token_spec.rb|algorithm|HMAC-SHA-256": {
-   "label": "tp"
-  },
-  "spec/jwt/jwa/ecdsa_spec.rb|algorithm|ECDSA": {
-   "label": "tp"
-  },
-  "spec/jwt/jwa/ecdsa_spec.rb|algorithm|ECDSA-P-384": {
-   "label": "tp"
-  },
-  "spec/jwt/jwa/hmac_spec.rb|algorithm|HMAC-SHA-256": {
-   "label": "tp"
-  },
-  "spec/jwt/jwa/hmac_spec.rb|related-crypto-material|Ed25519": {
-   "label": "fp",
-   "note": "'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGb9 user@host' is a truncated fake key (2-byte key blob) used as negative test input; not an Ed25519 key"
-  },
-  "spec/jwt/jwa/ps_spec.rb|algorithm|RSA-1536": {
-   "label": "tp"
-  },
-  "spec/jwt/jwa/rsa_spec.rb|algorithm|RSA-1024": {
-   "label": "tp"
-  },
-  "spec/jwt/jwa/rsa_spec.rb|algorithm|RSA-2048": {
-   "label": "tp"
-  },
-  "spec/jwt/jwk/decode_with_jwk_spec.rb|algorithm|SHA-1": {
-   "label": "tp-nonsecurity",
-   "note": "x5t: SHA-1 certificate thumbprint used as a key identifier (RFC 7515 4.1.7)"
-  },
-  "spec/jwt/jwk/ec_spec.rb|algorithm|ECDSA": {
-   "label": "tp"
-  },
-  "spec/jwt/jwk/ec_spec.rb|algorithm|ECDSA-P-256": {
-   "label": "tp"
-  },
-  "spec/jwt/jwk/ec_spec.rb|algorithm|ECDSA-secp256k1": {
-   "label": "tp"
-  },
-  "spec/jwt/jwk/rsa_spec.rb|algorithm|RSA-2048": {
-   "label": "tp"
-  },
-  "spec/jwt/jwk/rsa_spec.rb|algorithm|SHA-512": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|ECDSA": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|ECDSA-P-256": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|ECDSA-P-384": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|ECDSA-secp256k1": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|HMAC-SHA-256": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|HMAC-SHA-384": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|HMAC-SHA-512": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|JWT-none": {
-   "label": "tp"
-  },
-  "spec/jwt/jwt_spec.rb|algorithm|RSA": {
-   "label": "tp"
-  },
-  "spec/jwt/token_spec.rb|algorithm|HMAC-SHA-256": {
-   "label": "tp"
-  },
-  "spec/jwt/token_spec.rb|algorithm|RSA-2048": {
-   "label": "tp"
-  },
-  "spec/jwt/x5c_key_finder_spec.rb|algorithm|RSA": {
-   "label": "tp"
-  },
-  "spec/jwt/x5c_key_finder_spec.rb|algorithm|RSA-2048": {
-   "label": "tp"
-  }
- },
- "must_find": [
-  "lib/jwt/jwa/hmac.rb|algorithm|HMAC",
-  "lib/jwt/jwa/ecdsa.rb|algorithm|ECDSA",
-  "spec/jwt/jwa/rsa_spec.rb|algorithm|RSA-1024",
-  "spec/integration/readme_examples_spec.rb|algorithm|JWT-none"
- ],
- "known_misses": [
-  {
-   "where": "lib/jwt/jwa/rsa.rb:19",
-   "what": "RSA PKCS#1 v1.5 signing (signing_key.sign(OpenSSL::Digest.new(digest), data)) for RS256/384/512",
-   "why": "OpenSSL::PKey::RSA#sign on a parameter is not a rule; no RSA asset in lib/jwt/jwa/rsa.rb"
-  },
-  {
-   "where": "lib/jwt/jwa/ps.rb:19",
-   "what": "RSASSA-PSS signing (sign_pss) for PS256/384/512",
-   "why": "#sign_pss / #verify_pss are not rules"
-  },
-  {
-   "where": "lib/jwt/jwa/hmac.rb:39",
-   "what": "HS256/HS384/HS512 bound to OpenSSL::Digest::SHA256/384/512",
-   "why": "reported only as parameterless HMAC (hmac.rb:30); the digest class passed to register_algorithm is not resolved"
-  }
- ]
+  "must_find": [
+    "lib/jwt/jwa/hmac.rb|algorithm|HMAC",
+    "lib/jwt/jwa/ecdsa.rb|algorithm|ECDSA",
+    "spec/jwt/jwa/rsa_spec.rb|algorithm|RSA-1024",
+    "spec/integration/readme_examples_spec.rb|algorithm|JWT-none",
+    "lib/jwt/jwa/rsa.rb|algorithm|RSA-PKCS1V15",
+    "lib/jwt/jwa/ps.rb|algorithm|RSA-PSS",
+    "lib/jwt/jwa/hmac.rb|algorithm|HMAC-SHA-256"
+  ],
+  "known_misses": []
 }

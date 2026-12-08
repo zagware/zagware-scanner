@@ -25,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .clike import Token, literal, tokenize
+from .clike_context import Context
 from .common import ASSET_TYPES, FAMILIES, MAX_FILE_BYTES, PRIMITIVES, finalize, run_file, walk
 
 DETECTOR = "zagware:js"
@@ -32,6 +33,7 @@ DETECTOR = "zagware:js"
 _RULES_PATH = Path(__file__).with_name("rules") / "js.json"
 
 _FIELDS = ("asset_type", "primitive", "family", "parameter", "mode", "oid")
+_CONTEXT_FAMILIES = frozenset(("MD5", "SHA-1"))
 _RULE_ID = re.compile(r"ZCB-JS-\d{4}\Z")
 _NON_ALNUM = re.compile(r"[^a-z0-9]")
 # Literal ints accepted as parameters (key sizes); bigger ones are not sizes.
@@ -151,7 +153,7 @@ def _check_entry(where: str, entry: dict) -> None:
 
 
 class _Arg:
-    __slots__ = ("pos", "prop", "table", "fields", "default", "when", "consumes")
+    __slots__ = ("pos", "prop", "table", "fields", "default", "when", "consumes", "required")
 
     def __init__(self, rule_id: str, spec: dict, tables: dict[str, _Table]) -> None:
         self.pos: int = spec["pos"]
@@ -162,7 +164,12 @@ class _Arg:
         if table is not None and table not in tables:
             raise ValueError(f"{rule_id}: unknown table {table!r}")
         self.table: _Table | None = tables[table] if table else None
-        self.fields = _fields(rule_id, spec["fields"], self.table)
+        # required: the argument (or property) must be present and, with a
+        # table, resolve to an entry; it sets nothing.
+        self.required: bool = spec.get("required", False) is True
+        if self.required and ("fields" in spec or "default" in spec):
+            raise ValueError(f"{rule_id}: a required argument takes no fields or default")
+        self.fields = {} if self.required else _fields(rule_id, spec["fields"], self.table)
         self.default = None
         if "default" in spec:
             self.default = _literal_entry(spec["default"], self.table)
@@ -177,7 +184,8 @@ class _Arg:
 
 
 class _Rule:
-    __slots__ = ("id", "on", "positions", "keys", "gate", "base", "self_table", "self_fields", "args")
+    __slots__ = ("id", "on", "positions", "keys", "gate", "base", "self_table", "self_fields", "args",
+                 "obj_key", "obj_with", "evidence", "prefilter", "context")
 
     def __init__(self, spec: dict, tables: dict[str, _Table], gates: dict) -> None:
         rid = spec.get("id", "")
@@ -185,11 +193,23 @@ class _Rule:
             raise ValueError(f"rule {rid!r}: needs a ZCB-JS-NNNN id and a note")
         self.id: str = rid
         self.on: str = spec.get("on", "call")
-        if self.on not in ("call", "assign", "key"):
-            raise ValueError(f"{rid}: 'on' must be call, assign or key")
+        if self.on not in ("call", "assign", "key", "object"):
+            raise ValueError(f"{rid}: 'on' must be call, assign, key or object")
+        self.obj_key = ""
+        self.obj_with: frozenset[str] = frozenset()
+        self.evidence = ""
+        self.prefilter: list[str] = []
         self.positions: dict[str, tuple[int, ...]] = {}
         self.keys: dict[str, str] = {}
-        if self.on == "key":
+        if self.on == "object":
+            obj = spec.get("object") or {}
+            self.obj_key, self.obj_with = obj.get("key", ""), frozenset(obj.get("with_any", ()))
+            self.evidence, self.prefilter = obj.get("evidence", ""), spec.get("prefilter", [])
+            if not (self.obj_key and self.obj_with and self.evidence and self.prefilter) or (
+                    "symbols" in spec or "keys" in spec):
+                raise ValueError(f"{rid}: an object rule needs object.key/with_any/evidence, a prefilter "
+                                 "and no symbols or keys")
+        elif self.on == "key":
             self.keys = spec.get("keys") or {}
             if not self.keys or "symbols" in spec:
                 raise ValueError(f"{rid}: a key rule needs keys and no symbols")
@@ -210,6 +230,11 @@ class _Rule:
         self.gate: str | None = spec.get("gate")
         if self.gate is not None and (self.on != "key" or self.gate not in gates):
             raise ValueError(f"{rid}: unknown gate or gate on a non-key rule")
+        # Digest calls whose MD5 / SHA-1 value the non-security heuristic follows
+        # (docs/cbom/classification.md §Non-security hashing).
+        self.context = spec.get("context", False)
+        if type(self.context) is not bool or (self.context and (self.on != "call" or spec.get("primitive") != "hash")):
+            raise ValueError(f"{rid}: 'context' is a bool for hash call rules")
         self.base = {f: spec.get(f, "") for f in _FIELDS}
         if self.base["asset_type"] not in ASSET_TYPES:
             raise ValueError(f"{rid}: bad asset_type")
@@ -284,6 +309,7 @@ class _Rules:
         self.call: dict[str, list[tuple[_Rule, tuple[int, ...]]]] = {}
         self.assign: dict[str, list[_Rule]] = {}
         self.key: dict[str, list[tuple[_Rule, str]]] = {}
+        self.objects: list[_Rule] = []
         seen_ids: set[str] = set()
         symbols: set[str] = set()
         for spec in doc["rules"]:
@@ -299,6 +325,8 @@ class _Rules:
                 symbols.add(symbol)
             for key, evidence in rule.keys.items():
                 self.key.setdefault(key, []).append((rule, evidence))
+            if rule.on == "object":
+                self.objects.append(rule)
         for table in tables.values():
             symbols.update(table.symbols)
         roots = {v.split(".")[0] for v in (*self.modules.values(), *self.globals.values(), *self.aliases.values())}
@@ -307,13 +335,15 @@ class _Rules:
                 raise ValueError(f"symbol {symbol} has no module, global or alias root")
             if self.canonical(symbol) != symbol:
                 raise ValueError(f"symbol {symbol} is rewritten by aliases/fluent and can never match")
-        # A file can only match through a module specifier, a global or a key
-        # rule, so files mentioning none of them are never tokenized.
+        # A file can only match through a module specifier, a global, a key
+        # rule or an object rule's quoted names, so files mentioning none of
+        # them are never tokenized.
         words = sorted({k.split(".")[-1] for k in self.globals} | set(self.key))
         specs = sorted(self.modules, key=len, reverse=True)
+        quoted = sorted({s for r in self.objects for s in r.prefilter} | set(specs), key=len, reverse=True)
         self.prefilter = re.compile(
             rb"\b(?:" + b"|".join(re.escape(w.encode()) for w in words) + rb")\b"
-            rb"|['\"`](?:" + b"|".join(re.escape(s.encode()) for s in specs) + rb")['\"`]")
+            rb"|['\"`](?:" + b"|".join(re.escape(s.encode()) for s in quoted) + rb")['\"`]")
 
     def canonical(self, path: str) -> str:
         rewritten = _prefix_map(path, self.aliases, self.alias_keys)
@@ -357,10 +387,18 @@ class _File:
         self.bindings: dict[str, list[tuple]] = {}
         self.decls: dict[str, int] = {}
         self.consts: dict[str, tuple[int, int]] = {}
+        # Same-file value tables: every const declaration (name token, value
+        # range), every value assigned to a name, and function return values.
+        self.const_decls: dict[str, list[tuple[int, int, int]]] = {}
+        self.assigns: dict[str, list[tuple[int, int]]] = {}
+        self.funcs: dict[str, list[list[tuple[int, int]]]] = {}
+        self.block: list[int] | None = None
+        self.used_objects: set[int] = set()
         self.modules_seen: set[str] = set()
         self.memo: dict[str, str | None] = {}
         self.consumed_roots: set[int] = set()
         self.consumed_values: set[tuple[int, int]] = set()
+        self.ctx: Context | None = None  # the non-security heuristic, built on first use
         self.out: list[dict] = []
 
     def _pairs(self) -> list[int]:
@@ -490,7 +528,9 @@ class _File:
         return s, e
 
     def _deref(self, s: int, e: int) -> tuple[int, int]:
-        """Strip, then follow a lone identifier bound to a file-level const literal."""
+        """Strip, then follow a lone identifier bound to a const literal: a
+        file-level single declaration, else the const in scope at that token
+        whose value is a literal, object, array or ternary."""
         for _ in range(4):
             s, e = self._strip(s, e)
             if e - s != 1 or self.toks[s].kind != "ident":
@@ -498,9 +538,19 @@ class _File:
             name = self.toks[s].value
             target = self.consts.get(name)
             if target is None or self.decls.get(name) != 1:
-                break
+                target = self._const_at(name, s)
+                if target is None or not self._static(*target):
+                    break
             s, e = target
         return s, e
+
+    def _static(self, s: int, e: int) -> bool:
+        s, e = self._strip(s, e)
+        if e - s == 1:
+            return self.toks[s].kind in ("string", "number")
+        if e - s > 1 and (self._is(s, "{") or self._is(s, "[")) and self.pair[s] == e - 1:
+            return True
+        return self._branches(s, e) is not None
 
     def _object(self, s: int, e: int) -> tuple[dict[str, tuple[int, int]], bool] | None:
         """``{ k: v, 'k2': v2, short }`` -> ({key: value range}, has_spread),
@@ -654,6 +704,8 @@ class _File:
                     continue
                 if v in _DECL:
                     self._declaration(i + 1, v == "const")
+                elif v == "function":
+                    self._function_decl(i)
                 elif v == "import" and not self._is(i + 1, "("):
                     self._import(i)
                 elif v in ("require", "import"):
@@ -697,6 +749,13 @@ class _File:
                 if end < 0:
                     return
             if self._is(end, "=") and self._plain_assign(end):
+                if target[0] == "ident":
+                    vs = end + 1
+                    if is_const:
+                        self.const_decls.setdefault(t.value, []).append((k, vs, self._value_end(vs, True)))
+                    returns = self._function_value(vs)
+                    if returns is not None:
+                        self.funcs.setdefault(t.value, []).append(returns)
                 end = self._bind(target, end + 1, is_const)
             if not self._is(end, ","):
                 return
@@ -722,6 +781,8 @@ class _File:
         """Record what ``target = <expression at k>`` binds; return the
         expression's end (best effort)."""
         toks, pair = self.toks, self.pair
+        if target[0] == "ident":
+            self.assigns.setdefault(target[1], []).append((k, self._value_end(k, True)))
         if toks[k].kind == "ident" and toks[k].value == "await":
             k += 1
         if toks[k].kind == "ident" and toks[k].value == "new":
@@ -830,6 +891,210 @@ class _File:
                 entry = ("path", root + "." + member)
             self.bindings.setdefault(local, []).append(entry)
 
+    # ---- same-file value tables ---------------------------------------------
+
+    def _function_decl(self, i: int) -> None:
+        """``function [*] name(...) [: T] { ... }``: record its return values."""
+        toks, pair = self.toks, self.pair
+        k = i + 1
+        if self._is(k, "*"):
+            k += 1
+        if toks[k].kind != "ident" or not self._is(k + 1, "(") or pair[k + 1] < 0:
+            return
+        body = self._body_after(pair[k + 1] + 1)
+        if body >= 0:
+            self.funcs.setdefault(toks[k].value, []).append(self._returns_in(body))
+
+    def _body_after(self, j: int) -> int:
+        """Index of the ``{`` opening a function body after its parameter list
+        (a TS return type annotation is skipped), -1 if there is none."""
+        toks, pair = self.toks, self.pair
+        if not self._is(j, ":"):
+            return j if self._is(j, "{") and pair[j] > j else -1
+        j += 1
+        if self._is(j, "{") and pair[j] > j:
+            j = pair[j] + 1  # an object type literal
+        for _ in range(32):
+            t = toks[j]
+            if t.kind == "punct" and t.value == "{" and pair[j] > j:
+                return j
+            if t.kind == "eof" or (t.kind == "punct" and t.value in ";=)"):
+                return -1
+            j = pair[j] + 1 if t.kind == "punct" and t.value in "([" and pair[j] > j else j + 1
+        return -1
+
+    def _function_value(self, k: int) -> list[tuple[int, int]] | None:
+        """Return values of the function expression or arrow function starting
+        at k (``function (...) {}``, ``(a) => ...``, ``a => ...``), else None."""
+        toks, pair = self.toks, self.pair
+        if toks[k].kind == "ident" and toks[k].value == "async":
+            k += 1
+        t = toks[k]
+        if t.kind == "ident" and t.value == "function":
+            k += 1
+            if self._is(k, "*"):
+                k += 1
+            if toks[k].kind == "ident":
+                k += 1
+            if not self._is(k, "(") or pair[k] < 0:
+                return None
+            body = self._body_after(pair[k] + 1)
+            return None if body < 0 else self._returns_in(body)
+        if t.kind == "punct" and t.value == "(" and pair[k] > k:
+            j = pair[k] + 1
+            if self._is(j, ":"):  # return type annotation up to '=>'
+                for _ in range(32):
+                    if self._is(j, "=") and self._is(j + 1, ">") or toks[j].kind == "eof":
+                        break
+                    j = pair[j] + 1 if toks[j].kind == "punct" and toks[j].value in "([{" and pair[j] > j else j + 1
+        elif t.kind == "ident":
+            j = k + 1
+        else:
+            return None
+        if not (self._is(j, "=") and self._is(j + 1, ">")):
+            return None
+        b = j + 2
+        if self._is(b, "{") and pair[b] > b:
+            return self._returns_in(b)
+        return [(b, self._value_end(b, True))]
+
+    def _returns_in(self, open_i: int) -> list[tuple[int, int]]:
+        """Ranges of the ``return <value>`` statements inside a body."""
+        toks = self.toks
+        out: list[tuple[int, int]] = []
+        for k in range(open_i + 1, self.pair[open_i]):
+            t = toks[k]
+            if t.kind == "ident" and t.value == "return" and not self._after_dot(k):
+                s = k + 1
+                nxt = toks[s]
+                if not (nxt.kind == "punct" and nxt.value in ";}") and nxt.line == t.line:
+                    out.append((s, self._value_end(s, True)))
+                    if len(out) >= _MAX_ELEMENTS:
+                        break
+        return out
+
+    def _blocks(self) -> list[int]:
+        """For each token, the innermost enclosing ``{`` (-1 at file level)."""
+        if self.block is None:
+            toks, pair = self.toks, self.pair
+            block = [-1] * (self.n + 1)
+            stack: list[int] = []
+            for k in range(self.n):
+                t = toks[k]
+                if t.kind == "punct" and t.value == "}" and stack and pair[k] == stack[-1]:
+                    stack.pop()
+                block[k] = stack[-1] if stack else -1
+                if t.kind == "punct" and t.value == "{" and pair[k] > k:
+                    stack.append(k)
+            self.block = block
+        return self.block
+
+    def _const_at(self, name: str, i: int) -> tuple[int, int] | None:
+        """Value of the const ``name`` visible at token i: the declaration in
+        the innermost block that contains i (None if the name is also declared
+        with let/var/import, or twice in that block)."""
+        cands = self.const_decls.get(name)
+        if not cands or self.decls.get(name, 0) != len(cands):
+            return None
+        block, pair = self._blocks(), self.pair
+        best: tuple[int, int] | None = None
+        best_scope, tie = -2, False
+        for d, vs, ve in cands:
+            scope = block[d]
+            if scope != -1 and not scope < i < pair[scope]:
+                continue
+            if scope > best_scope:
+                best, best_scope, tie = (vs, ve), scope, False
+            elif scope == best_scope:
+                tie = True
+        return None if tie else best
+
+    def _branches(self, s: int, e: int) -> list[tuple[int, int]] | None:
+        """The two results of a depth-0 ``cond ? a : b`` spanning [s, e)."""
+        toks, pair = self.toks, self.pair
+        q = -1
+        depth = 0
+        k = s
+        while k < e:
+            t = toks[k]
+            if t.kind == "punct":
+                v = t.value
+                if v in _OPEN and pair[k] > k:
+                    k = pair[k] + 1
+                    continue
+                if v == "?" and not self._is(k + 1, ".") and not self._is(k + 1, "?") and not self._is(k - 1, "?"):
+                    if q < 0:
+                        q = k
+                    else:
+                        depth += 1
+                elif v == ":" and q >= 0:
+                    if depth == 0:
+                        return [(q + 1, k), (k + 1, e)] if q + 1 < k and k + 1 < e else None
+                    depth -= 1
+            k += 1
+        return None
+
+    def _alternatives(self, s: int, e: int, depth: int = 0) -> list[tuple[int, int]] | None:
+        """The values [s, e) may take in this file when it is not one literal:
+        a ternary's branches, an entry of a const object/array table
+        (``T[alg]``, ``T.k``), a same-file function's return values
+        (``f(alg)``) or every value assigned to a once-declared variable
+        (a ``switch`` filling ``let alg``). None when it is none of these."""
+        s, e = self._deref(s, e)
+        if s >= e or depth > 3:
+            return None
+        found = (self._branches(s, e) or self._table_values(s, e) or self._returns(s, e)
+                 or self._assigned(s, e))
+        if not found:
+            return None
+        out: list[tuple[int, int]] = []
+        for a, b in found:
+            sub = self._alternatives(a, b, depth + 1)
+            out.extend(sub if sub is not None else [self._deref(a, b)])
+        return out[:_MAX_ELEMENTS]
+
+    def _table_values(self, s: int, e: int) -> list[tuple[int, int]] | None:
+        toks, pair = self.toks, self.pair
+        if toks[s].kind != "ident" or self._after_dot(s):
+            return None
+        if self._is(s + 1, "[") and pair[s + 1] == e - 1:
+            key = literal(toks[s + 2:e - 1]) if e - s == 4 else None
+        elif e - s == 3 and self._is(s + 1, ".") and toks[s + 2].kind == "ident":
+            key = toks[s + 2].value
+        else:
+            return None
+        ts, te = self._deref(s, s + 1)
+        if te - ts < 2 or (ts, te) == (s, s + 1):
+            return None
+        if self._is(ts, "["):
+            return self._items(ts) if pair[ts] == te - 1 and key is None else None
+        obj = self._object(ts, te)
+        if obj is None:
+            return None
+        props, _ = obj
+        if type(key) is str:
+            return [props[key]] if key in props else None
+        return list(props.values()) or None
+
+    def _returns(self, s: int, e: int) -> list[tuple[int, int]] | None:
+        toks = self.toks
+        if toks[s].kind != "ident" or self._after_dot(s) or not self._is(s + 1, "(") or self.pair[s + 1] != e - 1:
+            return None
+        bodies = self.funcs.get(toks[s].value)
+        if bodies is None or len(bodies) != 1 or self.decls.get(toks[s].value, 0) > 1:
+            return None
+        return bodies[0] or None
+
+    def _assigned(self, s: int, e: int) -> list[tuple[int, int]] | None:
+        toks = self.toks
+        if e - s != 1 or toks[s].kind != "ident":
+            return None
+        name = toks[s].value
+        values = self.assigns.get(name)
+        if not values or self.decls.get(name) != 1 or name in self.const_decls or len(values) > _MAX_ELEMENTS:
+            return None
+        return values
+
     # ---- pass 2: rule matching -------------------------------------------------
 
     def match_pass(self) -> None:
@@ -895,6 +1160,26 @@ class _File:
                     if not gates[rule.gate]:
                         continue
                 self._apply(rule, [value], 0, k, toks[k].line, evidence)
+        if _R.objects:
+            self._object_pass()
+
+    def _object_pass(self) -> None:
+        """Object rules: an object literal shaped like an algorithm object
+        (``{ name: 'RSA-PSS', saltLength: 32 }``) that no call rule already
+        read, reported where it is written (an algorithm table)."""
+        toks, pair = self.toks, self.pair
+        for k in range(self.n):
+            t = toks[k]
+            if t.kind != "punct" or t.value != "{" or pair[k] < k or k in self.used_objects:
+                continue
+            obj = self._object(k, pair[k] + 1)
+            if obj is None or any(b <= a or (b - a == 2 and self._is(a + 1, ":")) for a, b in self._items(k)):
+                continue  # not an object literal, or a member without a value (malformed)
+            props = obj[0]
+            for rule in _R.objects:
+                if rule.obj_key in props and not rule.obj_with.isdisjoint(props):
+                    line = toks[props[rule.obj_key][0]].line
+                    self._apply(rule, [(k, pair[k] + 1)], 0, k, line, rule.evidence)
 
     def _is_key(self, i: int) -> bool:
         prev = self.toks[i - 1] if i else None
@@ -923,6 +1208,7 @@ class _File:
         obj = self._object(s, e)
         if obj is None:
             return _UNREADABLE
+        self.used_objects.add(s)
         props, spread = obj
         found = props.get(prop)
         if found is None:
@@ -934,6 +1220,9 @@ class _File:
         s, e = self._deref(s, e)
         if s >= e or depth > 3:
             return []
+        branches = self._branches(s, e)
+        if branches is not None:
+            return [x for a, b in branches for x in self._entries(a, b, table, depth + 1)]
         t = self.toks[s]
         if t.kind == "punct":
             if t.value == "[" and self.pair[s] == e - 1:
@@ -943,7 +1232,10 @@ class _File:
                 return out
             if t.value == "{" and table is not None:
                 obj = self._object(s, e)
-                name = obj[0].get("name") if obj is not None else None
+                if obj is None:
+                    return []
+                self.used_objects.add(s)
+                name = obj[0].get("name")
                 return [] if name is None else self._entries(*name, table, depth + 1)
             return []
         if e - s == 1:
@@ -960,6 +1252,19 @@ class _File:
 
     def _apply(self, rule: _Rule, items: list[tuple[int, int]], base_pos: int, call_key: int,
                line: int, evidence: str) -> None:
+        """Apply ``rule`` once, or once per value the argument at ``base_pos``
+        may take in this file (see _alternatives)."""
+        alts = None
+        if base_pos < len(items) and not any(self._is(s, ".") and self._is(s + 1, ".") for s, _ in items[:base_pos + 1]):
+            alts = self._alternatives(*items[base_pos])
+        if alts is None:
+            self._apply_one(rule, items, base_pos, call_key, line, evidence)
+            return
+        for alt in alts:
+            self._apply_one(rule, [*items[:base_pos], alt, *items[base_pos + 1:]], base_pos, call_key, line, evidence)
+
+    def _apply_one(self, rule: _Rule, items: list[tuple[int, int]], base_pos: int, call_key: int,
+                   line: int, evidence: str) -> None:
         base = dict(rule.base)
         if rule.self_table is not None:
             entry = rule.self_table.by_symbol(evidence)
@@ -970,6 +1275,11 @@ class _File:
         used: list[tuple[int, bool, bool]] = []  # (token index, is_symbol, consumes)
         for arg in rule.args:
             where = self._locate(items, base_pos + arg.pos, arg.prop)
+            if arg.required:
+                if where is _UNREADABLE or where is _ABSENT or (
+                        arg.table is not None and not self._entries(*where, arg.table)):  # type: ignore[misc]
+                    return
+                continue
             if where is _UNREADABLE:
                 continue
             if where is _ABSENT:
@@ -998,12 +1308,16 @@ class _File:
             if not v["family"]:
                 continue
             emitted = True
-            self.out.append({
+            det = {
                 "asset_type": v["asset_type"], "primitive": v["primitive"], "family": v["family"],
                 "parameter": v["parameter"], "mode": v["mode"], "oid": v["oid"],
                 "file_path": self.file_path, "line": line, "rule_id": rule.id,
                 "evidence": evidence, "detector": DETECTOR,
-            })
+            }
+            # call_key is the call's "(" for call rules: the called name is just before it.
+            if rule.context and v["family"] in _CONTEXT_FAMILIES and self._context().non_security(call_key - 1):
+                det["context"] = "non-security"
+            self.out.append(det)
         if emitted:
             for index, is_symbol, consumes in used:
                 if index < 0:
@@ -1012,6 +1326,11 @@ class _File:
                     self.consumed_values.add((call_key, index))
                 if is_symbol:
                     self.consumed_roots.add(index)
+
+    def _context(self) -> Context:
+        if self.ctx is None:
+            self.ctx = Context(self.toks, "js", self.pair, self.n)
+        return self.ctx
 
 
 def detect_source(src: str, file_path: str, lang: str = "js") -> list[dict]:

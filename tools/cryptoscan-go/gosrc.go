@@ -254,6 +254,9 @@ func (g *goFile) inspect(root ast.Node, s *scope) {
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			g.call(n, s)
+			for _, arg := range n.Args {
+				g.value(arg)
+			}
 		case *ast.SelectorExpr:
 			for _, r := range g.rules.byRef[g.symbol(n)] {
 				g.emit(r.Asset, r.ID, g.symbol(n), n)
@@ -269,6 +272,12 @@ func (g *goFile) inspect(root ast.Node, s *scope) {
 						g.field(r, kv.Value, s)
 					}
 				}
+			}
+			for _, el := range n.Elts {
+				if kv, ok := el.(*ast.KeyValueExpr); ok {
+					el = kv.Value
+				}
+				g.value(el)
 			}
 		case *ast.AssignStmt:
 			if len(n.Lhs) != len(n.Rhs) {
@@ -302,11 +311,17 @@ func (g *goFile) call(c *ast.CallExpr, s *scope) {
 	for _, r := range g.rules.bySymbol[sym] {
 		switch r.Match {
 		case "call":
-			a := r.Asset
-			if r.ParameterFrom != nil {
-				a.Parameter = g.parameter(r.ParameterFrom, c, sym, s)
+			a, evidence := r.Asset, sym
+			if p := r.ParameterFrom; p != nil && p.Via == "asset" {
+				entry, argSym, ok := g.assetArg(p, c, s)
+				if !ok {
+					continue
+				}
+				a, evidence = a.override(entry), sym+"("+path.Base(argSym)+")"
+			} else if p != nil {
+				a.Parameter = g.parameter(p, c, sym, s)
 			}
-			g.emit(a, r.ID, sym, c)
+			g.emit(a, r.ID, evidence, c)
 			if a.Primitive == "hash" && (a.Family == "MD5" || a.Family == "SHA-1") && g.nonSecurity(c) {
 				g.out[len(g.out)-1].Context = contextNonSecurity
 			}
@@ -317,6 +332,46 @@ func (g *goFile) call(c *ast.CallExpr, s *scope) {
 			}
 		}
 	}
+}
+
+// value reports a value rule's symbol used as a value: a call argument or a
+// composite-literal element (a map literal's values, never its keys). Only a
+// direct reference counts, so comparisons, switch cases and method calls on
+// the constant (crypto.SHA256.New()) are never a detection here.
+func (g *goFile) value(e ast.Expr) {
+	sym := g.symbol(e)
+	if sym == "" {
+		return
+	}
+	for _, r := range g.rules.byValue[sym] {
+		entry, _ := g.rules.lookupAsset(r.Values.Table, sym)
+		g.emit(r.Asset.override(entry), r.ID, sym, e)
+	}
+}
+
+// assetArg resolves a rule's argument (a call such as ecdh.P256(), or a
+// symbol, directly or through a local binding) through an asset lookup. The
+// detection takes the entry's family and parameter; an argument that does not
+// resolve yields no detection, because the rule's own family would be a guess.
+// A resolved call is consumed so it is not reported again on its own.
+func (g *goFile) assetArg(p *ParamFrom, c *ast.CallExpr, s *scope) (Asset, string, bool) {
+	if p.Arg >= len(c.Args) {
+		return Asset{}, "", false
+	}
+	e := resolve(c.Args[p.Arg], s)
+	ce, isCall := e.(*ast.CallExpr)
+	if isCall {
+		e = ce.Fun
+	}
+	sym := g.symbol(e)
+	entry, ok := g.rules.lookupAsset(p.Table, sym)
+	if !ok {
+		return Asset{}, "", false
+	}
+	if isCall {
+		g.consumed[ce] = true
+	}
+	return entry, sym, true
 }
 
 // blockOf finds the block cipher behind a mode constructor's block argument:

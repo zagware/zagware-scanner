@@ -2,6 +2,10 @@
  "repo": "pterodactyl",
  "commit": "8fd1225e316c52b2b98a8706e3c35b5ecae01925",
  "assets": {
+  "config/app.php|algorithm|AES-256-CBC": {
+   "label": "tp",
+   "note": "ZCB-PHP-0055: Laravel encrypter 'cipher' => 'AES-256-CBC' (:108), used by Crypt/encrypt() for API keys, daemon tokens, DB passwords, TOTP secrets"
+  },
   "app/Helpers/Utilities.php|algorithm|CSPRNG": {
    "label": "tp"
   },
@@ -94,13 +98,8 @@
   "app/Services/Users/ToggleTwoFactorService.php|algorithm|bcrypt",
   "composer.lock|library|lcobucci/jwt",
   "composer.lock|library|phpseclib",
-  "database/Factories/UserSSHKeyFactory.php|related-crypto-material|DSA-1024"
+  "database/Factories/UserSSHKeyFactory.php|related-crypto-material|DSA-1024",
+  "config/app.php|algorithm|AES-256-CBC"
  ],
- "known_misses": [
-  {
-   "where": "config/app.php:108",
-   "what": "Laravel encrypter cipher 'AES-256-CBC' (used by Crypt/encrypt() for API keys, daemon tokens, DB passwords, TOTP secrets)",
-   "why": "framework config value; no PHP rule for Laravel's 'cipher' setting or Illuminate\\Encryption\\Encrypter"
-  }
- ]
+ "known_misses": []
 }

@@ -120,10 +120,17 @@ func TestEveryRuleAndSymbolHasAPositive(t *testing.T) {
 	}
 	for _, d := range dets {
 		hit[d.RuleID] = true
-		hit[d.RuleID+" "+d.Evidence] = true
-		if g := byID[d.RuleID]; g != nil && g.Match == "field" {
+		g := byID[d.RuleID]
+		sym, arg, hasArg := strings.Cut(d.Evidence, "(")
+		hit[d.RuleID+" "+sym] = true
+		switch {
+		case g != nil && g.Match == "field":
 			_, val, _ := strings.Cut(d.Evidence, "=")
 			hit[g.Values.Table+" "+val] = true
+		case g != nil && g.Match == "value":
+			hit[g.Values.Table+" "+path.Base(d.Evidence)] = true
+		case g != nil && hasArg && g.ParameterFrom != nil && g.ParameterFrom.Via == "asset":
+			hit[g.ParameterFrom.Table+" "+strings.TrimSuffix(arg, ")")] = true
 		}
 	}
 	for _, g := range r.GoRules {

@@ -860,8 +860,23 @@
         }
       }
     },
+    "node_key_encoding": {
+      "note": "createPrivateKey / createPublicKey 'type' encodings that fix the key algorithm: PKCS#1 holds only RSA keys, SEC1 only EC keys (reported as ECDSA, like node_keypair_type). 'spki' and 'pkcs8' carry any algorithm and are not listed.",
+      "entries": {
+        "pkcs1": {
+          "family": "RSA",
+          "primitive": "pke",
+          "parameter": ""
+        },
+        "sec1": {
+          "family": "ECDSA",
+          "primitive": "signature",
+          "parameter": ""
+        }
+      }
+    },
     "webcrypto_alg": {
-      "note": "W3C Web Cryptography algorithm names (string or the 'name' of an algorithm object). The AES mode comes from the name.",
+      "note": "W3C Web Cryptography algorithm names (string or the 'name' of an algorithm object). The AES mode comes from the name; RSA signature names carry their padding as the mode (RSASSA-PKCS1-v1_5 = 'pkcs1v15', RSA-PSS = 'pss').",
       "entries": {
         "rsaoaep": {
           "family": "RSA",
@@ -873,13 +888,13 @@
           "family": "RSA",
           "primitive": "signature",
           "parameter": "",
-          "mode": ""
+          "mode": "pkcs1v15"
         },
         "rsapss": {
           "family": "RSA",
           "primitive": "signature",
           "parameter": "",
-          "mode": ""
+          "mode": "pss"
         },
         "ecdsa": {
           "family": "ECDSA",
@@ -1261,6 +1276,7 @@
       ],
       "asset_type": "algorithm",
       "primitive": "hash",
+      "context": true,
       "args": [
         {
           "pos": 0,
@@ -2338,6 +2354,199 @@
           "parameter"
         ]
       }
+    },
+    {
+      "id": "ZCB-JS-0040",
+      "note": "WebCrypto algorithm objects written outside a subtle.* call (an algorithm table: { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } in a switch, object or function), reported where they are written. The object needs a 'name' (literal, same-file const or a ternary of those) from webcrypto_alg and at least one algorithm parameter member, so other objects with a 'name' are never read; an object a subtle.* call already reads (ZCB-JS-0020) is skipped. Parameters as ZCB-JS-0020.",
+      "on": "object",
+      "object": {
+        "key": "name",
+        "with_any": [
+          "hash",
+          "namedCurve",
+          "modulusLength",
+          "publicExponent",
+          "saltLength",
+          "length",
+          "public",
+          "iv",
+          "counter",
+          "salt",
+          "iterations",
+          "info",
+          "label",
+          "tagLength",
+          "additionalData"
+        ],
+        "evidence": "WebCrypto algorithm object"
+      },
+      "prefilter": [
+        "RSASSA-PKCS1-v1_5",
+        "RSA-PSS",
+        "RSA-OAEP",
+        "ECDSA",
+        "ECDH",
+        "Ed25519",
+        "Ed448",
+        "X25519",
+        "X448",
+        "AES-CTR",
+        "AES-CBC",
+        "AES-GCM",
+        "AES-KW",
+        "HMAC",
+        "HKDF",
+        "PBKDF2"
+      ],
+      "asset_type": "algorithm",
+      "args": [
+        {
+          "pos": 0,
+          "table": "webcrypto_alg",
+          "fields": [
+            "family",
+            "primitive",
+            "parameter",
+            "mode"
+          ]
+        },
+        {
+          "pos": 0,
+          "prop": "modulusLength",
+          "fields": {
+            "parameter": "value"
+          },
+          "when_family": [
+            "RSA"
+          ]
+        },
+        {
+          "pos": 0,
+          "prop": "namedCurve",
+          "table": "ec_curve",
+          "fields": [
+            "parameter"
+          ],
+          "when_family": [
+            "ECDSA",
+            "ECDH"
+          ]
+        },
+        {
+          "pos": 0,
+          "prop": "length",
+          "fields": {
+            "parameter": "value"
+          },
+          "when_family": [
+            "AES"
+          ]
+        },
+        {
+          "pos": 0,
+          "prop": "hash",
+          "table": "hash",
+          "fields": {
+            "parameter": "display"
+          },
+          "when_family": [
+            "HMAC",
+            "PBKDF2",
+            "HKDF"
+          ],
+          "consumes": true
+        }
+      ]
+    },
+    {
+      "id": "ZCB-JS-0041",
+      "note": "The 'hash' of a ZCB-JS-0040 algorithm object as its own detection (RSA-OAEP/RSA-PSS/RSASSA-PKCS1-v1_5/ECDSA), as ZCB-JS-0021; a hash already consumed as the HMAC/PBKDF2/HKDF parameter is not repeated.",
+      "on": "object",
+      "object": {
+        "key": "name",
+        "with_any": [
+          "hash"
+        ],
+        "evidence": "WebCrypto algorithm object"
+      },
+      "prefilter": [
+        "RSASSA-PKCS1-v1_5",
+        "RSA-PSS",
+        "RSA-OAEP",
+        "ECDSA"
+      ],
+      "asset_type": "algorithm",
+      "primitive": "hash",
+      "args": [
+        {
+          "pos": 0,
+          "table": "webcrypto_alg",
+          "required": true
+        },
+        {
+          "pos": 0,
+          "prop": "hash",
+          "table": "hash",
+          "fields": [
+            "family",
+            "parameter"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ZCB-JS-0042",
+      "note": "WebCrypto subtle.deriveBits / deriveKey with a 'public' key member: elliptic-curve key agreement (only ECDH, X25519 and X448 take one). The algorithm name, when it resolves, sets the family (X25519/X448); a name read from the key at runtime (publicKey.algorithm.name) is reported as ECDH.",
+      "symbols": {
+        "subtle.deriveBits": [
+          0
+        ],
+        "subtle.deriveKey": [
+          0
+        ]
+      },
+      "asset_type": "algorithm",
+      "primitive": "key-agree",
+      "family": "ECDH",
+      "args": [
+        {
+          "pos": 0,
+          "prop": "public",
+          "required": true
+        },
+        {
+          "pos": 0,
+          "table": "webcrypto_alg",
+          "fields": [
+            "family",
+            "parameter"
+          ],
+          "when_family": [
+            "ECDH"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ZCB-JS-0043",
+      "note": "Node createPrivateKey / createPublicKey({ key, format, type }): a 'type' of 'pkcs1' (RSA) or 'sec1' (EC) names the key algorithm. A bare key (PEM string, buffer, KeyObject) carries none and createSecretKey never does; neither is reported.",
+      "symbols": [
+        "crypto.createPrivateKey",
+        "crypto.createPublicKey"
+      ],
+      "asset_type": "algorithm",
+      "args": [
+        {
+          "pos": 0,
+          "prop": "type",
+          "table": "node_key_encoding",
+          "fields": [
+            "family",
+            "primitive",
+            "parameter"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -30,6 +30,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .clike import Token, closing, literal, next_index, partners
+from .clike_context import Context
 from .common import (
     ASSET_TYPES, FAMILIES, MAX_FILE_BYTES, PRIMITIVES, UNREADABLE, finalize, not_inspected, read_regular, run_file,
     walk,
@@ -48,6 +49,8 @@ _MAX_INT_PARAM = 1_000_000
 # Longer string literals are not algorithm names and are never normalised.
 _MAX_STR_LITERAL = 64
 _GENERATED = (".designer.cs", ".g.cs", ".g.i.cs")
+# Digests the non-security hashing heuristic applies to (docs/cbom/classification.md).
+_CONTEXT_FAMILIES = frozenset({"MD5", "SHA-1"})
 _PROJECT_FILES = ("Directory.Build.props",)
 
 # kind -> (required table roles, optional table roles)
@@ -61,6 +64,7 @@ _KINDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "signature": (frozenset({"key", "digest"}), frozenset()),
     "signature_digest": (frozenset(), frozenset()),
     "bc": (frozenset({"classes"}), frozenset({"mode", "digest"})),
+    "keyop": (frozenset({"key"}), frozenset()),
 }
 _SYMBOL_KINDS = frozenset({"call", "cipher", "signature"})
 _USES = frozenset({"entry", "parameter", "display"})
@@ -68,6 +72,9 @@ _COMPOUND_OPS = frozenset("+-*/%&|^?<>")
 # Keywords after which a bare name is an expression, not a declaration.
 _EXPR_KEYWORDS = frozenset({"return", "await", "yield", "throw", "in", "else", "case", "when", "and", "or", "not"})
 _TYPE_DECL = frozenset({"class", "struct", "interface", "enum", "record"})
+# Words before ``a b`` that make ``b`` something other than a declared name.
+_NOT_A_TYPE = _EXPR_KEYWORDS | _TYPE_DECL | frozenset({
+    "new", "is", "as", "out", "ref", "goto", "namespace", "using", "typeof", "sizeof", "nameof", "default"})
 _GLOBAL_USING = re.compile(rb"^(?:\xef\xbb\xbf)?[ \t]*global[ \t]+using[ \t]+([^;\r\n]+);", re.M)
 _MSBUILD_USING = re.compile(rb"<Using\s+([^>]*?)/?>")
 _XML_ATTR = re.compile(rb'(\w+)\s*=\s*"([^"]*)"')
@@ -207,7 +214,8 @@ class _Track:
 
 class _Rule:
     __slots__ = ("id", "kind", "base", "tables", "symbols", "namespace", "ctor", "static", "arg", "track",
-                 "types", "factories", "properties", "namespaces", "methods", "digest_rule")
+                 "types", "factories", "properties", "namespaces", "methods", "digest_rule", "operations",
+                 "getters", "padding_rule", "context")
 
     def __init__(self, spec: dict, tables: dict[str, _Table]) -> None:
         rid = spec.get("id", "")
@@ -242,7 +250,8 @@ class _Rule:
         self.namespace: str = spec.get("namespace", "")
         self.ctor = bool(spec.get("ctor"))
         self.static: frozenset[str] = frozenset(spec.get("static", ()))
-        if (self.kind == "class") != bool(self.namespace) or (self.kind == "class" and not (self.ctor or self.static)):
+        if (self.kind in ("class", "keyop")) != bool(self.namespace) or (
+                self.kind == "class" and not (self.ctor or self.static)):
             raise ValueError(f"{rid}: a class rule needs a namespace and ctor or static methods")
         self.arg = _Arg(rid, spec["arg"], resolve) if "arg" in spec else None
         if self.arg and self.kind not in ("class", "call"):
@@ -270,6 +279,20 @@ class _Rule:
         self.digest_rule: str = spec.get("digest_rule", "")
         if (self.kind == "signature") != bool(self.digest_rule):
             raise ValueError(f"{rid}: 'digest_rule' is required for (and only for) signature rules")
+        self.operations: frozenset[str] = frozenset(spec.get("operations", ()))
+        self.getters: dict[str, str] = spec.get("getters", {})
+        self.padding_rule: str = spec.get("padding_rule", "")
+        self.context = spec.get("context", False)
+        if type(self.context) is not bool or (self.context and (
+                self.kind not in ("class", "call") or self.base["primitive"] != "hash")):
+            raise ValueError(f"{rid}: 'context' is a bool for hash class/call rules")
+        if (self.kind == "keyop") != bool(self.operations):
+            raise ValueError(f"{rid}: 'operations' is required for (and only for) keyop rules")
+        if (self.getters or self.padding_rule) and self.kind != "keyop":
+            raise ValueError(f"{rid}: 'getters' and 'padding_rule' belong to keyop rules")
+        if any(not _DOTTED.match(c) or not any(t.get(_norm(c)) for t in self.tables["key"])
+               for c in self.getters.values()):
+            raise ValueError(f"{rid}: a getter's key class is not in the key tables")
         if self.kind == "call" and not self.base["family"] and not (self.arg and self.arg.use == "entry"):
             raise ValueError(f"{rid}: no family and nothing extracts one")
 
@@ -291,6 +314,8 @@ class _Rules:
         self.bc_classes: dict[str, tuple[_Rule, dict]] = {}
         self.bc_modes: dict[str, dict] = {}
         self.bc_mode_namespaces: list[str] = []
+        self.keyops: dict[str, _Rule] = {}
+        self.keyop_rule: _Rule | None = None
         self.types: set[str] = set()        # every exact type a rule names
         self.outer: set[str] = set()        # enclosing types of nested types
         self.namespaces: set[str] = {"Org.BouncyCastle"}
@@ -315,6 +340,15 @@ class _Rules:
                     raise ValueError(f"{symbol} matched by {self.symbols[symbol].id} and {rule.id}")
                 self.symbols[symbol] = rule
                 words.add(add_type(_symbol_class(symbol)).rpartition(".")[0])
+            for op in rule.operations:
+                if op in self.keyops:
+                    raise ValueError(f"{rule.id}: operation {op} listed twice")
+                self.keyops[op] = rule
+            if rule.kind == "keyop":
+                if self.keyop_rule is not None:
+                    raise ValueError(f"{rule.id}: only one keyop rule")
+                self.keyop_rule = rule
+                words.add(rule.namespace)
             if rule.kind == "class":
                 self.namespaces.add(rule.namespace)
                 words.add(rule.namespace)
@@ -363,6 +397,9 @@ class _Rules:
             if rule.digest_rule and (rule.digest_rule not in self.by_id
                                      or self.by_id[rule.digest_rule].kind != "signature_digest"):
                 raise ValueError(f"{rule.id}: {rule.digest_rule!r} is not a signature_digest rule")
+            if rule.padding_rule and (rule.padding_rule not in self.by_id
+                                      or self.by_id[rule.padding_rule].kind != "member"):
+                raise ValueError(f"{rule.id}: padding_rule {rule.padding_rule!r} is not a member rule")
             if rule.kind == "signature_digest" and not any(r.digest_rule == rule.id for r in self.by_id.values()):
                 raise ValueError(f"{rule.id}: no rule reaches it")
         if self.bc_modes.keys() & self.bc_classes.keys():
@@ -539,6 +576,16 @@ class _Source:
         self.lazy: dict[str, _Tracked] = {}
         self.consumed: set[int] = set()
         self.bc_mode_for: dict[int, dict] = {}
+        self.declared_names: set[str] = set()
+        self.typed: dict[str, str | None] = {}
+        self.key_bases: list[tuple[int, int, str]] = []
+        self.ctx: Context | None = None
+
+    def context(self) -> Context:
+        """The file's non-security hashing heuristic, built on first use."""
+        if self.ctx is None:
+            self.ctx = Context(self.t, "csharp", self.pair, self.n)
+        return self.ctx
 
     def tok(self, k: int) -> Token | None:
         return self.t[k] if 0 <= k < self.n else None
@@ -958,12 +1005,88 @@ class _Source:
             if _is(self.tok(j), "?"):
                 j += 1
             name, after = self.tok(j), self.tok(j + 1)
-            if not _ident(name) or after is None or after.kind != "punct" or after.value not in "=;,)":
+            if not _ident(name) or after is None or after.kind != "punct" or after.value not in "=;,){":
                 continue
+            if parts[0] in _NOT_A_TYPE:
+                continue
+            self.declared_names.add(name.value)
             fq = self.resolve(parts, fq_only)
+            if fq is None and parts == ["var"] and after.value == "=":
+                fq = self.getter_type(self.expr(j + 2))
+            if fq is not None:
+                seen = self.typed.setdefault(name.value, fq)
+                if seen != fq:
+                    self.typed[name.value] = None  # two types under one name: unknown
             hit = _RULES.class_hit(fq) if fq else None
             if hit is not None and hit[0].track and (hit[1].get("modes") or hit[1].get("size")):
                 self.declared_vars.setdefault(name.value, (hit[0], hit[1], _simple(fq)))
+        for k in range(self.n - 2):
+            tok = t[k]
+            if tok.kind == "ident" and tok.value in ("class", "struct", "record") and _ident(t[k + 1]) \
+                    and t[k + 2].kind == "punct" and t[k + 2].value in "<:":
+                self.generic_base(k)
+        self.key_bases.sort(key=lambda b: b[0])
+
+    def generic_base(self, k: int) -> None:
+        """``class X : Base<ECDsa>``: inherited members of X may hold an ECDsa key."""
+        body = self.next_punct("{", k)
+        if self.next_punct(";", k) < body or body >= self.n:
+            return
+        close = self.match(body)
+        if close < 0:
+            return
+        colon = -1
+        for m in range(k + 2, body):
+            if _ident(self.t[m], "where"):
+                return
+            if _is(self.t[m], ":"):
+                colon = m
+                break
+        if colon < 0:
+            return
+        entries: dict[str, str] = {}
+        depth = 0
+        m = colon + 1
+        while m < body and not _ident(self.t[m], "where"):
+            tok = self.t[m]
+            if _is(tok, "<"):
+                depth += 1
+            elif _is(tok, ">"):
+                depth -= 1
+            elif depth > 0 and tok.kind == "ident" and not _is(self.tok(m - 1), "."):
+                parts, last = self.forward(m)
+                fq = self.resolve(parts)
+                entry = self.key_entry(fq)
+                if fq is not None and entry is not None:
+                    entries[entry["family"]] = fq
+                m = last
+            m += 1
+        if len(entries) == 1:
+            self.key_bases.append((body, close, next(iter(entries.values()))))
+
+    def key_entry(self, fq: str | None) -> dict | None:
+        """``sign_key`` entry of a key class (``ECDsa``, ``RSACng`` ...)."""
+        rule = _RULES.keyop_rule
+        if rule is None or fq is None:
+            return None
+        ns, _, simple = fq.rpartition(".")
+        if ns != rule.namespace or not _type_like(simple):
+            return None
+        return _lookup(rule.tables["key"], simple)
+
+    def getter_type(self, rng: tuple[int, int]) -> str | None:
+        """Key class of ``cert.GetECDsaPrivateKey()`` filling the range."""
+        k = self.call_ident(rng)
+        return self.getter_at(k) if k is not None else None
+
+    def getter_at(self, k: int) -> str | None:
+        rule = _RULES.keyop_rule
+        if rule is None or not _is(self.tok(k - 1), "."):
+            return None
+        key = rule.getters.get(self.t[k].value)
+        if key is None or not self.imports([rule.namespace + ".X509Certificates"]):
+            return None
+        return f"{rule.namespace}.{key}"
 
     # ---- calls -----------------------------------------------------------
 
@@ -1002,6 +1125,8 @@ class _Source:
                     receiver = self.t[k].value
         if receiver is not None and (name in _RULES.init_methods or _lookup(_RULES.oneshot, name) is not None):
             self.track_call(i, receiver, name)
+        if name in _RULES.keyops and (after_dot or len(parts) >= 2):
+            self.keyop(_RULES.keyops[name], i, parts, j, after_dot, receiver)
         if (after_dot or len(parts) >= 2) and name in _RULES.methods:
             rule, pos = _RULES.methods[name]
             if self.imports(rule.namespaces):
@@ -1010,6 +1135,61 @@ class _Source:
                     value = self.value(args[pos])
                     if type(value) is str:
                         self.emit(rule, self.t[i].line, name, _lookup(rule.tables["values"], value))
+
+    def keyop(self, rule: _Rule, i: int, parts: list[str], j: int, after_dot: bool, receiver: str | None) -> None:
+        """``key.SignData(...)`` on a key whose class this file shows (see ZCB-CS-0032)."""
+        args, close = self.args(i + 1)
+        if close < 0:
+            return
+        padding = _RULES.by_id[rule.padding_rule]
+        for s, e in args:
+            prod = self.prods.get(s)
+            if prod is not None and prod.end == e - 1 and prod.rule is padding:
+                return
+            if e - s == 1 and _ident(self.t[s]) and any(
+                    pos < s and cand.rule is padding for pos, cand in self.bindings.get(self.t[s].value, ())):
+                return
+        fq: str | None = None
+        if after_dot and len(parts) == 1:
+            k = j - 2
+            while _is(self.tok(k), "?") or _is(self.tok(k), "!"):
+                k -= 1
+            if _is(self.tok(k), ")"):
+                fq = self.cast_or_getter(k)
+                receiver = None
+            elif not _ident(self.tok(k)) or (_is(self.tok(k - 1), ".") and not self.self_member(k - 2)):
+                receiver = None  # `a.b?.SignData`: b's declaring type is not in sight
+        elif len(parts) > 2 and not (len(parts) == 3 and parts[0] in ("this", "base")):
+            receiver = None
+        elif after_dot:
+            receiver = None
+        if receiver is not None:
+            if self.tracked.get(receiver) and self.tracked[receiver][0].pos < i:
+                return  # the key's creation is in sight and reported already
+            if receiver in self.typed:
+                fq = self.typed[receiver]
+            elif receiver not in self.declared_names:
+                fq = next((b for s, e, b in reversed(self.key_bases) if s < i < e), None)
+        entry = self.key_entry(fq)
+        if fq is not None and entry is not None:
+            self.emit(rule, self.t[i].line, f"{_simple(fq)}.{parts[-1]}", entry)
+
+    def self_member(self, k: int) -> bool:
+        """``this`` or ``base`` at ``k``, not itself a member of something."""
+        return (_ident(self.tok(k), "this") or _ident(self.tok(k), "base")) and not _is(self.tok(k - 1), ".")
+
+    def cast_or_getter(self, k: int) -> str | None:
+        """Key class of ``((ECDsa)x)`` or ``cert.GetECDsaPrivateKey()`` closing at ``k``."""
+        open_i = self.pair[k]
+        if not 0 <= open_i < k:
+            return None
+        if _is(self.tok(open_i + 1), "("):
+            inner = self.match(open_i + 1)
+            parts, last = self.forward(open_i + 2)
+            if parts and last == inner - 1 and inner < k - 1:
+                return self.resolve(parts)
+            return None
+        return self.getter_at(open_i - 1) if _ident(self.tok(open_i - 1)) else None
 
     def bare_call(self, start: int) -> bool:
         """A bare ``Name(`` at ``start`` is a call (not a method declaration)."""
@@ -1065,6 +1245,9 @@ class _Source:
             return
         arg_entry, over = self.apply_arg(rule.arg, args)
         det = self.emit(rule, self.t[i].line, evidence, entry, arg_entry, **over)
+        if det is not None and rule.context and paren and det["family"] in _CONTEXT_FAMILIES \
+                and self.context().non_security_span(start, close + 1):
+            det["context"] = "non-security"
         if det is None or rule.track is None:
             return
         eff = arg_entry if arg_entry is not None else entry

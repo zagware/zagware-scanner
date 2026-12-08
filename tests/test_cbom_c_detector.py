@@ -199,6 +199,9 @@ POSITIVE: list[tuple[str, str, set[Key]]] = [
     (CC, "CCHmac(kCCHmacAlgMD5, k, kl, d, dl, o);", {("ZCB-CC-0064", "HMAC", "MD5", "")}),
     ("#import <Security/Security.h>\n", "SecRandomCopyBytes(kSecRandomDefault, 32, b);",
      {("ZCB-CC-0065", "CSPRNG", "", "")}),
+    (OSSL, "ECDH_compute_key(out, n, peer, key, NULL);", {("ZCB-CC-0066", "ECDH", "", "")}),
+    (OSSL, "EC_KEY *k = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);\nEVP_PKEY_derive(ctx, out, &n);",
+     {("ZCB-CC-0009", "ECDH", "P-256", ""), ("ZCB-CC-0067", "ECDH", "P-256", "")}),
 ]
 
 
@@ -309,6 +312,37 @@ NEGATIVE = {
 @pytest.mark.parametrize("source", NEGATIVE.values(), ids=NEGATIVE.keys())
 def test_negative(tmp_path, source):
     assert _scan_src(tmp_path, source) == set()
+
+
+def test_ec_key_used_for_key_agreement_is_ecdh(tmp_path):
+    """An EC key is ECDH when a key-agreement call is in its function; a
+    file that also signs keeps its other EC keys as ECDSA."""
+    source = (OSSL + "void tmp(SSL_CTX *ctx) {\n EC_KEY *e = EC_KEY_new_by_curve_name(NID_secp384r1);\n"
+              " SSL_CTX_set_tmp_ecdh(ctx, e);\n}\n"
+              "void cert(EVP_PKEY_CTX *c, X509 *x, EVP_PKEY *p) {\n"
+              " EVP_PKEY_CTX_set_ec_paramgen_curve_nid(c, NID_X9_62_prime256v1);\n X509_sign(x, p, NULL);\n}\n")
+    found = det.detect_source(source, "a.c")
+    assert {(d["line"], d["family"], d["primitive"], d["parameter"]) for d in found} == {
+        (4, "ECDH", "key-agree", "P-384"), (8, "ECDSA", "signature", "P-256")}
+
+
+@pytest.mark.parametrize("body,expected", [
+    # No key agreement anywhere: an EC key stays ECDSA.
+    ("EC_KEY_new_by_curve_name(NID_secp384r1);", {("ZCB-CC-0009", "ECDSA", "P-384", "")}),
+    # Agreement in another function of a file that signs: the key stays ECDSA.
+    ("EC_KEY_new_by_curve_name(NID_secp384r1);\n}\nvoid g(void) {\nECDH_compute_key(o, n, p, k, 0);\n"
+     "EVP_DigestSignInit(m, NULL, NULL, NULL, k);",
+     {("ZCB-CC-0009", "ECDSA", "P-384", ""), ("ZCB-CC-0066", "ECDH", "", "")}),
+    # No key-agreement family in the file, or two of them: EVP_PKEY_derive is not reported.
+    ("EVP_PKEY_derive(ctx, out, &n);", set()),
+    ('EVP_PKEY_CTX_new_id(EVP_PKEY_X25519, NULL);\nEVP_PKEY_CTX_new_from_name(NULL, "DH", NULL);\n'
+     "EVP_PKEY_derive(ctx, out, &n);",
+     {("ZCB-CC-0012", "X25519", "", ""), ("ZCB-CC-0011", "DH", "", "")}),
+    ("EVP_PKEY_CTX_new_id(EVP_PKEY_X25519, NULL);\nEVP_PKEY_derive(ctx, out, &n);",
+     {("ZCB-CC-0012", "X25519", "", ""), ("ZCB-CC-0067", "X25519", "", "")}),
+])
+def test_key_agreement_scope(tmp_path, body, expected):
+    assert _scan_src(tmp_path, _fn(OSSL, body)) == expected
 
 
 def test_if_zero_blocks_are_read_as_code(tmp_path):

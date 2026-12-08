@@ -683,92 +683,109 @@
    ]
   },
   "jwt_alg": {
-   "note": "JWS 'alg' names (RFC 7518, RFC 8037). RS*/PS* carry no key size, so the RSA parameter is unknown. ES512 is P-521.",
+   "note": "JWS 'alg' names (RFC 7518, RFC 8037). RS*/PS* carry no key size, so the RSA parameter is unknown; RS* is PKCS#1 v1.5 and PS* is PSS by definition. ES512 is P-521.",
    "entries": {
     "hs256": {
      "family": "HMAC",
      "primitive": "mac",
-     "parameter": "SHA-256"
+     "parameter": "SHA-256",
+     "mode": ""
     },
     "rs256": {
      "family": "RSA",
      "primitive": "signature",
-     "parameter": ""
+     "parameter": "",
+     "mode": "pkcs1v15"
     },
     "ps256": {
      "family": "RSA",
      "primitive": "signature",
-     "parameter": ""
+     "parameter": "",
+     "mode": "pss"
     },
     "hs384": {
      "family": "HMAC",
      "primitive": "mac",
-     "parameter": "SHA-384"
+     "parameter": "SHA-384",
+     "mode": ""
     },
     "rs384": {
      "family": "RSA",
      "primitive": "signature",
-     "parameter": ""
+     "parameter": "",
+     "mode": "pkcs1v15"
     },
     "ps384": {
      "family": "RSA",
      "primitive": "signature",
-     "parameter": ""
+     "parameter": "",
+     "mode": "pss"
     },
     "hs512": {
      "family": "HMAC",
      "primitive": "mac",
-     "parameter": "SHA-512"
+     "parameter": "SHA-512",
+     "mode": ""
     },
     "rs512": {
      "family": "RSA",
      "primitive": "signature",
-     "parameter": ""
+     "parameter": "",
+     "mode": "pkcs1v15"
     },
     "ps512": {
      "family": "RSA",
      "primitive": "signature",
-     "parameter": ""
+     "parameter": "",
+     "mode": "pss"
     },
     "es256": {
      "family": "ECDSA",
      "primitive": "signature",
-     "parameter": "P-256"
+     "parameter": "P-256",
+     "mode": ""
     },
     "es256k": {
      "family": "ECDSA",
      "primitive": "signature",
-     "parameter": "secp256k1"
+     "parameter": "secp256k1",
+     "mode": ""
     },
     "es384": {
      "family": "ECDSA",
      "primitive": "signature",
-     "parameter": "P-384"
+     "parameter": "P-384",
+     "mode": ""
     },
     "es512": {
      "family": "ECDSA",
      "primitive": "signature",
-     "parameter": "P-521"
+     "parameter": "P-521",
+     "mode": ""
     },
     "eddsa": {
      "family": "EdDSA",
      "primitive": "signature",
-     "parameter": ""
+     "parameter": "",
+     "mode": ""
     },
     "ed25519": {
      "family": "EdDSA",
      "primitive": "signature",
-     "parameter": "Ed25519"
+     "parameter": "Ed25519",
+     "mode": ""
     },
     "ed448": {
      "family": "EdDSA",
      "primitive": "signature",
-     "parameter": "Ed448"
+     "parameter": "Ed448",
+     "mode": ""
     },
     "none": {
      "family": "JWT-none",
      "primitive": "other",
-     "parameter": ""
+     "parameter": "",
+     "mode": ""
     }
    }
   },
@@ -2139,7 +2156,8 @@
      "fields": [
       "family",
       "primitive",
-      "parameter"
+      "parameter",
+      "mode"
      ],
      "default": "HS256"
     }
@@ -2160,7 +2178,8 @@
      "fields": [
       "family",
       "primitive",
-      "parameter"
+      "parameter",
+      "mode"
      ]
     }
    ]
@@ -2180,7 +2199,8 @@
      "fields": [
       "family",
       "primitive",
-      "parameter"
+      "parameter",
+      "mode"
      ]
     }
    ]
@@ -2396,6 +2416,78 @@
    "family": "AES",
    "parameter": "128",
    "mode": "cbc"
+  },
+  {
+   "id": "ZCB-PHP-0055",
+   "note": "Laravel's encrypter cipher: 'cipher' => OpenSSL cipher name, only as a top-level key of the array config/app.php returns, next to 'key'. Laravel's Crypt / encrypt() use it for everything the app encrypts.",
+   "on": "key",
+   "keys": {
+    "cipher": "laravel.app.cipher"
+   },
+   "file": "config/app.php",
+   "with_keys": [
+    "key"
+   ],
+   "asset_type": "algorithm",
+   "args": [
+    {
+     "pos": 0,
+     "table": "openssl_cipher",
+     "fields": [
+      "family",
+      "primitive",
+      "parameter",
+      "mode"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ZCB-PHP-0056",
+   "note": "phpseclib3 RSA::SIGNATURE_PSS named anywhere (->withPadding(RSA::SIGNATURE_PSS)): an RSA-PSS signature.",
+   "on": "const",
+   "symbols": [
+    "phpseclib3\\Crypt\\RSA::SIGNATURE_PSS"
+   ],
+   "asset_type": "algorithm",
+   "primitive": "signature",
+   "family": "RSA",
+   "mode": "pss"
+  },
+  {
+   "id": "ZCB-PHP-0057",
+   "note": "phpseclib3 RSA::SIGNATURE_PKCS1 named anywhere: an RSA PKCS#1 v1.5 signature.",
+   "on": "const",
+   "symbols": [
+    "phpseclib3\\Crypt\\RSA::SIGNATURE_PKCS1"
+   ],
+   "asset_type": "algorithm",
+   "primitive": "signature",
+   "family": "RSA",
+   "mode": "pkcs1v15"
+  },
+  {
+   "id": "ZCB-PHP-0058",
+   "note": "openssl_sign / openssl_verify whose algorithm argument is read from a same-file JWS algorithm table ('RS256' => ['openssl', 'SHA256']): the row keys of that table (within the matching switch arm) name the signature algorithm, RSA PKCS#1 v1.5 / PSS or ECDSA with its curve.",
+   "symbols": [
+    "openssl_sign",
+    "openssl_verify"
+   ],
+   "asset_type": "algorithm",
+   "args": [
+    {
+     "pos": 3,
+     "name": "algorithm",
+     "table": "jwt_alg",
+     "row_key": true,
+     "fields": [
+      "family",
+      "primitive",
+      "parameter",
+      "mode"
+     ]
+    }
+   ]
   }
  ]
 }

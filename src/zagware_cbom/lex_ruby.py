@@ -82,6 +82,11 @@ def _value_expected(out: list[Token], src: str, i: int, nl: bool, width: int) ->
     if not out or nl:
         return True
     last = out[-1]
+    # An operator method's name (`def /(x)`, `def self./(x)`) is no value.
+    if (last.kind == "ident" and last.value == "def") or (
+            last.kind == "punct" and last.value == "." and len(out) >= 3
+            and out[-3].kind == "ident" and out[-3].value == "def"):
+        return False
     if last.kind == "punct":
         return last.value not in ")]}"
     if last.kind != "ident":
