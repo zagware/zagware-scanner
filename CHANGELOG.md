@@ -10,7 +10,7 @@ Versions are published as container tags — see the
 
 ## [Unreleased]
 
-## [3.10.0] — unreleased
+## [3.10.0] — 2026-12-08
 
 CBOM accuracy on real code, measured on the 27-repository corpus in
 [docs/cbom/validation.md](docs/cbom/validation.md):
