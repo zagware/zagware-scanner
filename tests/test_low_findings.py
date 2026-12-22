@@ -532,6 +532,16 @@ class TestKicsSeverityExitCodes:
         assert f"Unexpected KICS exit code {code}" in caplog.text
 
 
+def _betterleaks_exclusions(cfg_path) -> list[str]:
+    """The regexes betterleaks receives: decode the TOML, then the Expr list."""
+    import json
+    import tomllib
+    expr = tomllib.loads(Path(cfg_path).read_text())["prefilter"]
+    head = 'matchesAny(attributes["path"], '
+    assert expr.startswith(head) and expr.endswith(")"), expr
+    return json.loads(expr[len(head):-1])
+
+
 class TestBetterleaksConfigIsValidToml:
     """The generated config used TOML basic strings for regexes, so
     re.escape('.git') -> '\\.git' produced `"^\\.git/"`. TOML only recognises a
@@ -553,7 +563,7 @@ class TestBetterleaksConfigIsValidToml:
 
     @pytest.mark.parametrize("excludes", [
         ".git", "vendor,test/fixtures", "a.b,c-d,e_f", "path/with.dots",
-        "weird name", "back\\slash",
+        "weird name", "back\\slash", "it's", "tick`dir", 'quo"te', "café",
     ])
     def test_hostile_exclude_paths_still_produce_valid_toml(
             self, tmp_path, monkeypatch, excludes):
@@ -564,16 +574,20 @@ class TestBetterleaksConfigIsValidToml:
         cfg = scanner._write_betterleaks_config(str(tmp_path), "base")
         parsed = tomllib.loads(Path(cfg).read_text())
         assert parsed["extend"]["useDefault"] is True
-        assert parsed["allowlists"][0]["paths"]
+        regexes = _betterleaks_exclusions(cfg)
+        for entry in excludes.split(","):
+            assert any(re.search(r, f"./{entry}/x") for r in regexes), (entry, regexes)
 
     def test_regex_survives_the_round_trip_unescaped(self, tmp_path):
-        """A literal string must hand betterleaks the regex verbatim -- if the
-        backslash were consumed, `.` would match any character and the
-        allowlist would silently over-exclude."""
-        import tomllib
+        """If a quoting layer consumed the backslash, `.` would match any
+        character and the prefilter would silently over-exclude. betterleaks
+        reports paths with a leading `./`; both spellings must match."""
         cfg = scanner._write_betterleaks_config(str(tmp_path), "base")
-        paths = tomllib.loads(Path(cfg).read_text())["allowlists"][0]["paths"]
-        assert any(p == r"^\.git/" for p in paths), paths
+        (git,) = _betterleaks_exclusions(cfg)
+        assert re.search(git, "./.git/config") and re.search(git, ".git/config")
+        assert re.search(git, "./sub/.git/config"), "nested clones are skipped too"
+        assert not re.search(git, "./xgit/config")
+        assert not re.search(git, "./my.git/config")
 
     def test_apostrophe_falls_back_to_a_basic_string(self):
         """TOML literals cannot contain a single quote and offer no escape."""

@@ -329,16 +329,27 @@ class TestBetterleaksRedaction:
 
         def _fake_run(cmd, **kw):
             seen["cmd"] = cmd
-            (tmp_path / "secrets_base.json").write_text("null")
+            (tmp_path / "secrets_base.json").write_text(
+                '{"findings": [], "scan": {"state": "complete"}}')
             return _R()
 
         monkeypatch.setattr(scanner.subprocess, "run", _fake_run)
         scanner.run_secrets_scan(str(tmp_path), str(tmp_path), "base")
         return seen
 
-    def test_redact_flag_is_passed(self, monkeypatch, tmp_path):
+    def test_findings_stay_off_the_console(self, monkeypatch, tmp_path):
+        """--silent, not --redact: v2's --redact also rewrites the report,
+        including any rule id or path that contains the secret's text."""
         seen = self._run(monkeypatch, tmp_path, 0)
-        assert "--redact" in seen["cmd"]
+        assert "--silent" in seen["cmd"]
+        assert "--redact" not in seen["cmd"]
+
+    def test_credentials_are_never_sent_to_their_provider(self, monkeypatch, tmp_path):
+        """BETTERLEAKS_VALIDATE/_ANALYZE in the CI environment turn live
+        validation on; only an explicit flag overrides them."""
+        seen = self._run(monkeypatch, tmp_path, 0)
+        assert {"--validate=false", "--analyze=false"} <= set(seen["cmd"])
+        assert not {"-v", "-a", "--validate", "--analyze"} & set(seen["cmd"])
 
     def test_console_output_is_never_logged_on_failure(self, monkeypatch, tmp_path, caplog):
         """The exact SEC-08 leak: up to 400 chars of unredacted scanner console

@@ -19,9 +19,9 @@ runs:
     - name: Install Grype (pinned, checksum-verified)
       shell: bash
       env:
-        GRYPE_VERSION: v0.122.1
-        GRYPE_VER: 0.122.1
-        GRYPE_CHECKSUM: a065c9ed2209689817f91a62e386d2f8694afaefc23b2d342ba4e531267d48b5
+        GRYPE_VERSION: v0.124.0
+        GRYPE_VER: 0.124.0
+        GRYPE_CHECKSUM: a14ce619a68fc75982b570516d111db5e330274607fc1712da9b36b8805bdba4
       run: |
         curl -fL \
           "https://github.com/anchore/grype/releases/download/${GRYPE_VERSION}/grype_${GRYPE_VER}_linux_amd64.deb" \

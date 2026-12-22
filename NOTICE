@@ -18,34 +18,35 @@ KICS
                (the commit the v2.1.21 tag points to; Checkmarx published no
                release binaries for this version)
   Query rules: vendored from the same commit, so binary and rules cannot drift
-  Modules:   golang.org/x/net, google.golang.org/grpc and go-jose/v4 are
-             raised above the commit's go.mod to patched releases at build
-             time (see the KICS stage in Dockerfile)
+  Modules:   golang.org/x/net, google.golang.org/grpc, go-jose/v4,
+             klauspost/compress, go-openapi/swag/yamlutils, go-getter, otel
+             and helm.sh/helm/v3 are raised above the commit's go.mod to
+             patched releases at build time (see the KICS stage in Dockerfile)
 
 Syft
   Vendor:    Anchore
   License:   Apache-2.0
   Source:    https://github.com/anchore/syft
-  Version:   v1.57.2
+  Version:   v1.58.0
   Role:      Generates the SBOM that Grype scans for known vulnerabilities.
 
 Grype
   Vendor:    Anchore
   License:   Apache-2.0
   Source:    https://github.com/anchore/grype
-  Version:   v0.122.1
+  Version:   v0.124.0
 
 betterleaks
   Vendor:    betterleaks
   License:   MIT
   Source:    https://github.com/betterleaks/betterleaks
-  Version:   1.10.1
+  Version:   2.0.3
 
 osv-scanner
   Vendor:    Google
   License:   Apache-2.0
   Source:    https://github.com/google/osv-scanner
-  Version:   v2.7.1
+  Version:   v2.8.0
   Role:      Cross-ecosystem advisory matching in both images; call analysis
              in the :reachability variant only.
 
@@ -53,7 +54,7 @@ govulncheck
   Vendor:    The Go Authors
   License:   BSD-3-Clause
   Source:    https://golang.org/x/vuln
-  Version:   v1.1.4
+  Version:   v1.11.0
   Role:      Go reachability analysis. Present ONLY in the :reachability
              image, not in the default core image.
 

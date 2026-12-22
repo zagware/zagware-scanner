@@ -657,14 +657,15 @@ visibility** — a secret leaked in a public repo is immediately exposed to the 
 are always treated as urgent regardless of `ZAGWARE_FAIL_ON_NEW`. See
 [`ZAGWARE_SECRETS_FAIL_ON_PUBLIC`](#configuration) below.
 
-Secrets scanning runs against the current filesystem state only (`betterleaks dir` mode), matching
+Secrets scanning runs against the current filesystem state only (`betterleaks fs` mode), matching
 the same shallow-clone/working-tree-diff architecture already used for IaC and SCA — not full git
 history. If your secret was introduced and later removed within the PR's history, it won't be
 re-flagged once removed from the working tree; use `betterleaks git` locally for full history scans.
 
 Findings never include the raw secret value in the PR comment, platform upload, or scan artifacts —
-only the rule id, file path, line number, tags, and validation status (whether betterleaks confirmed
-the credential is live). Set `ZAGWARE_SECRETS_ENABLED=false` to disable it.
+only the rule id, file path, line number, tags, and validation status. The scanner never sends a
+detected credential to its provider to check whether it is live, so the status is always `unknown`.
+Set `ZAGWARE_SECRETS_ENABLED=false` to disable it.
 
 ---
 
@@ -955,9 +956,10 @@ the rule, the resource path, and the file content at the flagged location.
 
 Each SCA finding is fingerprinted as `sha256(cve_id:package_name:package_version)`.
 
-Each Secrets finding is fingerprinted as `sha256(betterleaks_fingerprint)`, where the input is
-betterleaks' own `Fingerprint` field (`file_path:rule_id:line`) — hashed rather than shown raw so
-the suppress-command id doesn't expose the file path directly, consistent with IaC/SCA.
+Each Secrets finding is fingerprinted as `sha256(file_path:rule_id:line)` (line `0` for rules that
+match on the file name alone, such as `*.p12`) — hashed rather than shown raw so the
+suppress-command id doesn't expose the file path directly, consistent with IaC/SCA. The secret
+itself is never part of the input.
 
 Each CBOM finding is fingerprinted as
 `sha256("cbom:" + asset_type + ":" + algorithm_family + ":" + parameter + ":" + file_path)`, with
@@ -1216,41 +1218,43 @@ we have shipped surfaced within hours to a day or two. The value is set once, as
 
 We publish the numbers rather than claiming zero, and we say who can act on each one.
 
-Measured 2026-12-04 with Grype's database of the same date. Both columns are builds of 3.9.1's
-code on the same Wolfi base: the left with the tool pins every release since 3.5.0 shipped with,
-the right with 3.9.1's:
+Measured 2026-12-22 with Grype's database of the same date: the published `:stable` (3.10.0,
+`sha256:10d25f90…`) against a build of 3.11.0:
 
-| | 3.5.0 tool pins | 3.9.1 |
+| | 3.10.0 `:stable` | 3.11.0 |
 |---|---|---|
-| CRITICAL/HIGH | 33 | **3** |
-| — Critical | 6 | **0** |
-| — Known exploited (CISA KEV) | 3 | **0** |
-| With an upstream fix | 31 | **1** |
-| Actionable by us | 6 | **0** |
+| CRITICAL/HIGH | 38 | **8** |
+| — Critical | 0 | **0** |
+| — Known exploited (CISA KEV) | 0 | **0** |
+| With an upstream fix | 35 | **7** |
+| Actionable by us | 19 | **0** |
 
-The bumps: Syft v1.56.0 → v1.57.2, Grype v0.121.1 → v0.122.1, betterleaks 1.9.0 → 1.10.1, and
-osv-scanner v2.7.0 → v2.7.1, plus a `klauspost/compress` override in our KICS source build. Newer
-vendor toolchains removed most of the Go `stdlib` findings as a side effect. `publish.yml`'s
+The bumps: Go 1.26.12, Syft v1.58.0, Grype v0.124.0, betterleaks 2.0.3, osv-scanner v2.8.0, module
+overrides in our KICS and CBOMkit-theia source builds, and re-pinned base images. `publish.yml`'s
 self-scan re-measures the built image's total on each release.
 
-Where the remaining 3 sit:
+Where the remaining 8 sit:
 
 | Owner | Count | Nature |
 |---|---|---|
-| `betterleaks` 1.10.1 | 1 | GO-2026-6865 in `klauspost/compress` v1.18.6. Fixed upstream, but no betterleaks release carries the fix yet |
-| `syft` v1.57.2, `grype` v0.122.1 | 1 each | GHSA-8r27-mm5g-38ww in `blakesmith/ar`, no fixed version |
-| OS packages | 0 | — |
+| `osv-scanner` v2.8.0 | 4 | Go `stdlib` from Google's go1.27.3 build, fixed in go1.27.5 |
+| `syft` v1.58.0, `grype` v0.124.0, `betterleaks` 2.0.3 | 1 each | GO-2026-7051 in `golang.org/x/net`. Fixed in v0.64.0, which no release of the three carries yet |
+| OS packages | 1 | CVE-2026-146837 in Wolfi's `glibc`, no fixed package yet |
 
-**Fixable is not the same as ours to fix.** The one fixable finding sits inside a binary somebody
-else built and signed, and we are already on that tool's newest release. We could take it to zero
-by compiling betterleaks from source. We deliberately do not, because that would trade a verified
-vendor signature for a number (see
+The opt-in `:reachability` image adds 22 to these, all inside the npm it bundles: 21 in `tar` and
+one in `promzard`. npm's newest release still ships that `tar`. The promotion gate scans the core
+image only.
+
+**Fixable is not the same as ours to fix.** All 7 fixable findings sit inside binaries somebody else
+built and signed, and the fix is in no release we could move to. We could take them to zero by
+compiling those tools from source. We deliberately do not, because that would trade verified vendor
+signatures for a number (see
 [When we build a tool from source](#when-we-build-a-tool-from-source)). Instead, the weekly
-currency workflow tracks it until a betterleaks release picks up the fix.
+currency workflow tracks them until the vendors pick up the fixes.
 
-**The gate asks for an action, and the action passes it.** The 6 actionable findings went to 0 by
-bumping four pins and overriding one module in a build we own. A gate on the raw count would have
-demanded 33 → 0, which no change available to this repository can produce.
+**The gate asks for an action, and the action passes it.** The 19 actionable findings went to 0 by
+bumping pins and overriding modules in builds we own. A gate on the raw count would have demanded
+38 → 0, which no change available to this repository can produce.
 
 **Keeping OS findings near zero is why the runtime base is Wolfi.** On `debian:bookworm-slim` the
 OS contributed 105 critical/high, and *not one was fixable*: 70 were marked "won't fix" by Debian
@@ -1391,8 +1395,7 @@ Failing that, find the full `similarity_id` in the scan artifacts (see [Scan art
 5. **Platform** — the findings detail view on `app.zagware.io`
 
 For SCA findings, the `similarity_id` is `sha256(cve_id:package_name:package_version)`. For Secrets
-findings, the `similarity_id` is `sha256(betterleaks_fingerprint)`, where the fingerprint itself is
-betterleaks' `file_path:rule_id:line`.
+findings, it is `sha256(file_path:rule_id:line)`.
 
 ### How suppressions work
 

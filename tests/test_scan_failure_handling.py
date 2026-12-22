@@ -118,21 +118,65 @@ class TestRunSecretsScanRaisesOnToolFailure:
             scanner.run_secrets_scan(str(tmp_path), str(tmp_path), "base")
 
     def test_returns_empty_list_when_genuinely_clean(self, tmp_path, monkeypatch):
-        """betterleaks writes literal JSON `null` for zero findings — this
-        MUST still resolve to [] (clean), not a failure."""
+        """A complete scan with zero findings MUST resolve to [] (clean), not
+        a failure."""
         class _FakeCompletedProcess:
             returncode = 0
             stderr = ""
             stdout = ""
 
         def _fake_run(cmd, **kwargs):
-            out_json = cmd[cmd.index("--report-path") + 1]
-            scanner.Path(out_json).write_text("null")
+            out_json = cmd[cmd.index("--output") + 1]
+            scanner.Path(out_json).write_text(
+                '{"schema_version": "1", "findings": [], "scan": {"state": "complete"}}')
             return _FakeCompletedProcess()
 
         monkeypatch.setattr(scanner.subprocess, "run", _fake_run)
         result = scanner.run_secrets_scan(str(tmp_path), str(tmp_path), "base")
         assert result == []
+
+    @pytest.mark.parametrize("report", [
+        '{"schema_version": "1", "findings": [], "scan": {"state": "incomplete"}}',
+        '{"schema_version": "1", "findings": null, "scan": {"state": "complete"}}',
+        "null",
+        "[]",
+        "{}",
+    ])
+    def test_raises_when_the_scan_did_not_cover_the_tree(self, tmp_path, monkeypatch, report):
+        """betterleaks still writes a report when it stops early, and `null`
+        and `[]` are what v1 wrote: none of them mean "no secrets"."""
+        def _fake_run(cmd, **kwargs):
+            scanner.Path(cmd[cmd.index("--output") + 1]).write_text(report)
+            return scanner.subprocess.CompletedProcess(cmd, 0, "", "")
+
+        monkeypatch.setattr(scanner.subprocess, "run", _fake_run)
+        with pytest.raises(scanner.ScanFailure, match="NOT 'no findings'"):
+            scanner.run_secrets_scan(str(tmp_path), str(tmp_path), "base")
+
+    def test_findings_keep_the_v1_ids_and_never_carry_the_secret(self, tmp_path, monkeypatch):
+        """Suppressions store sha256("file:rule:line"), the v1 fingerprint.
+        betterleaks v2 dropped it and prefixes paths with "./"."""
+        import hashlib
+        match = {"full": "T=hunter2hunter2", "value": "hunter2hunter2", "fingerprint": "f" * 64}
+        report = {"schema_version": "1", "scan": {"state": "complete"}, "findings": [
+            {"rule_id": "github-pat", "description": "d", "match": match,
+             "location": {"path": "./src/a.env", "start_line": 3}},
+            {"rule_id": "pkcs12-file", "description": "d", "match": {"full": "x", "value": ""},
+             "location": {"path": "./x.p12"}},
+        ]}
+
+        def _fake_run(cmd, **kwargs):
+            scanner.Path(cmd[cmd.index("--output") + 1]).write_text(scanner.json.dumps(report))
+            return scanner.subprocess.CompletedProcess(cmd, 0, "", "")
+
+        monkeypatch.setattr(scanner.subprocess, "run", _fake_run)
+        pat, p12 = scanner.run_secrets_scan(str(tmp_path), str(tmp_path), "base")
+        assert (pat["file_path"], pat["line"]) == ("src/a.env", 3)
+        assert pat["similarity_id"] == hashlib.sha256(b"src/a.env:github-pat:3").hexdigest()
+        # v1 gave file-name rules no fingerprint, and the scanner dropped them.
+        assert (p12["file_path"], p12["line"]) == ("x.p12", None)
+        assert "hunter2" not in repr([pat, p12]) and "f" * 64 not in repr([pat, p12])
+        assert "| `x.p12` | — |" in scanner.render_secrets_section([], [p12], [p12], "private")
 
     def test_returns_none_when_disabled(self, tmp_path, reload_scanner):
         mod = reload_scanner(ZAGWARE_SECRETS_ENABLED="false")
