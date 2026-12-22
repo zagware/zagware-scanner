@@ -193,9 +193,9 @@ jobs:
             if [ "$VULNCOUNT" -lt 1 ]; then echo "ERROR: Grype found 0 vulnerabilities against a fixture pinning lodash 4.17.15"; exit 1; fi
 
             echo "--- betterleaks (secret detection) ---"
-            betterleaks dir . --report-path /tmp/out/secrets.json --report-format json \
-              --exit-code 0 --no-color --no-banner
-            SECRETCOUNT=$(python3 -c "import json; d=json.load(open(\"/tmp/out/secrets.json\")); print(len(d) if d else 0)")
+            betterleaks fs . --output /tmp/out/secrets.json \
+              --exit-code 0 --no-color --silent --validate=false --analyze=false
+            SECRETCOUNT=$(python3 -c "import json; print(len(json.load(open(\"/tmp/out/secrets.json\"))[\"findings\"]))")
             echo "betterleaks findings: $SECRETCOUNT"
             if [ "$SECRETCOUNT" -lt 1 ]; then echo "ERROR: betterleaks found 0 secrets against a fixture with a PEM private-key block"; exit 1; fi
 
@@ -246,4 +246,15 @@ jobs:
             done
             [ "$(id -u)" = "1000" ] || { echo "ERROR: reachability image not running as non-root uid 1000"; exit 1; }
             echo "✓ reachability image carries the enrichment toolchain and runs as non-root"
+
+            # Presence is not enough: a govulncheck built with an older Go than
+            # the one in the image runs, exits 1 and reports nothing. Same flags
+            # as scanner.py _run_govulncheck(), against a module that calls
+            # GO-2022-1059 (x/text ParseAcceptLanguage, fixed in v0.3.8).
+            mkdir -p /tmp/govuln && cd /tmp/govuln
+            printf "module example.com/smoke\n\ngo 1.24\n\nrequire golang.org/x/text v0.3.5\n" > go.mod
+            printf "package main\n\nimport \"golang.org/x/text/language\"\n\nfunc main() { _, _, _ = language.ParseAcceptLanguage(\"en\") }\n" > main.go
+            GOFLAGS=-mod=mod govulncheck -json ./... > /tmp/govuln.json
+            grep -q "\"osv\": \"GO-2022-1059\"" /tmp/govuln.json || { echo "ERROR: govulncheck did not report GO-2022-1059 against a module that calls it"; exit 1; }
+            echo "✓ govulncheck analyses a module with the bundled Go toolchain"
           '

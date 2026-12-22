@@ -19,12 +19,12 @@
 # pin can eventually become unpullable. That forces periodic re-pinning, which
 # a rolling base wants anyway. Mirror the digest into our own registry if
 # reproducible rebuilds of old tags ever become a hard requirement.
-ARG WOLFI_DIGEST=sha256:2e22ccbdda930c47e6b315a6a41a7480c595fc0a0ddfadda0fad58b1edb86e54
+ARG WOLFI_DIGEST=sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200
 
 # Debian is still used for the download/verify stage only: it has dpkg, which
 # the Syft and Grype .deb artifacts need. Nothing from this stage's filesystem
 # reaches the runtime image except the four verified binaries.
-ARG DEBIAN_DIGEST=sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3
+ARG DEBIAN_DIGEST=sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 # Go toolchain for the KICS build. The toolchain version is a security input,
 # not an implementation detail -- KICS's go.mod declares go 1.26.2, and that
@@ -33,19 +33,18 @@ ARG DEBIAN_DIGEST=sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700ac
 # a Go patch release closes stdlib advisories that appear in our own scans:
 # 1.26.5 left five (GO-2026-5026/5972/5942/6088/6090), all fixed in 1.26.6;
 # 1.26.10 adds the crypto/x509 blocklist for the compromised eMudhra
-# intermediate keys (CVE-2026-111943); 1.26.11 fixes GO-2026-6859 (net/http),
-# so this now tracks 1.26.11. Every
-# stdlib finding attributed to `kics` is ours to
-# clear here -- unlike the vendor-built binaries, where only the vendor's next
-# release can move the number.
+# intermediate keys (CVE-2026-111943); 1.26.11 fixes GO-2026-6859 (net/http);
+# 1.26.12 fixes GO-2026-7037 and GO-2026-7051. Every stdlib finding attributed
+# to `kics` or `cbomkit-theia` is ours to clear here -- unlike the vendor-built
+# binaries, where only the vendor's next release can move the number.
 #
 # The tag travels with the digest as GO_VERSION rather than being retyped at
 # each FROM. It used to be a bare `golang:1.26.5` literal in three places --
 # two FROMs here and the pullability check in tool-currency.yml -- none of
 # which any test tied to GO_DIGEST, so a re-pin could leave a tag and a digest
 # that disagree and nothing would say so.
-ARG GO_VERSION=1.26.11
-ARG GO_DIGEST=sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62
+ARG GO_VERSION=1.26.12
+ARG GO_DIGEST=sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3
 
 # ── KICS: built from source at a pinned commit, not downloaded ────────────────
 # Checkmarx stopped publishing release binaries after v2.1.20 -- v2.1.21 is a
@@ -84,23 +83,39 @@ RUN git init -q . \
 # remedy we can apply ourselves -- promote.yml's gate counts every `kics`
 # finding as ours for exactly that reason. v2.1.21's go.mod pins modules that
 # promotion runs blocked on:
-#   golang.org/x/net             v0.56.0 -> v0.61.0  GO-2026-6603/6610/6611/6612/6617 (fixed 0.60.0)
-#   google.golang.org/grpc       v1.82.1 -> v1.83.2  GHSA-2v4p-qf9q-27wj, GHSA-vp52-pcj8-j9qc
+#   golang.org/x/net             v0.56.0 -> v0.64.0  GO-2026-6603/6610/6611/6612/6617, GO-2026-7051
+#   google.golang.org/grpc       v1.82.1 -> v1.84.0  GHSA-2v4p-qf9q-27wj, GHSA-vp52-pcj8-j9qc
+#                                                    (fixed 1.83.2; go-getter v1.8.10 needs 1.84.0)
 #   go-jose/go-jose/v4           v4.1.4  -> v4.1.6   GHSA-mgcc-cww5-fp2q
 #   klauspost/compress           v1.18.7 -> v1.20.2  GO-2026-6865 (2026-12-03 run)
-# grpc v1.83.2 is what KICS v2.2.0 itself ships. v2.2.0 is not adopted wholesale
-# (see CHANGELOG 3.5.0): it removes --disable-full-descriptions, which
-# scanner.py passes, and adds an unconditional GitHub API version check on
-# every scan. `go get` verifies every new module against sum.golang.org, the
+#   go-openapi/swag/yamlutils    v0.26.0 -> v0.28.0  GHSA-hwp8-w8pv-xq8f (fixed 0.27.1)
+#   hashicorp/go-getter          v1.8.6  -> v1.8.10  CVE-2026-19585, CVE-2026-88922 (Medium)
+#   go.opentelemetry.io/otel     v1.44.0 -> v1.47.0  GHSA-q7gw-24fr-5p69, GHSA-8wmf-6v46-5gfg
+#       (/trace, /sdk)                               (Medium, Low)
+#   helm.sh/helm/v3              v3.21.2 -> v3.21.4  no advisory of its own: x/net v0.64.0
+#                                                    requires x/crypto v0.60.0, which dropped the
+#                                                    openpgp package v3.21.2 imports. v3.21.4 uses
+#                                                    the maintained ProtonMail fork. Requested by
+#                                                    package path so go.sum gains the fork's sums.
+# KICS v2.2.x is not adopted wholesale (see CHANGELOG 3.5.0; still true of
+# v2.2.3): it removes --disable-full-descriptions, which scanner.py passes, and
+# requests the GitHub releases API on every scan with no way to turn it off.
+# `go get` verifies every new module against sum.golang.org, the
 # same transparency log behind the rest of this build, and raises whatever the
 # new versions require (x/crypto, x/sys, x/text, x/tools ... by MVS) -- the
 # build log's "go: upgraded" lines are the full list. Drop each override once
 # the pinned KICS release carries an equal or newer version.
 RUN go get \
-        golang.org/x/net@v0.61.0 \
-        google.golang.org/grpc@v1.83.2 \
+        golang.org/x/net@v0.64.0 \
+        google.golang.org/grpc@v1.84.0 \
         github.com/go-jose/go-jose/v4@v4.1.6 \
-        github.com/klauspost/compress@v1.20.2
+        github.com/klauspost/compress@v1.20.2 \
+        github.com/go-openapi/swag/yamlutils@v0.28.0 \
+        github.com/hashicorp/go-getter@v1.8.10 \
+        go.opentelemetry.io/otel@v1.47.0 \
+        go.opentelemetry.io/otel/trace@v1.47.0 \
+        go.opentelemetry.io/otel/sdk@v1.47.0 \
+        helm.sh/helm/v3/pkg/provenance@v3.21.4
 
 # CGO_ENABLED=0 for a static binary -- the runtime base is a different libc
 # from the build base, and static is what makes that safe.
@@ -145,8 +160,8 @@ RUN git init -q . \
 # (govulncheck -mode binary, docs/specs/cbom-spike.md §1.2): 57 findings as
 # pinned -> 1 (GO-2026-6859, net/http stdlib, fixed in go1.26.11; it affects
 # kics and govulncheck equally and goes away with the next GO_VERSION bump).
-#   golang.org/x/crypto              -> v0.59.0  17 advisories
-#   golang.org/x/net                 -> v0.62.0  15 advisories
+#   golang.org/x/crypto              -> v0.60.0  17 advisories (v0.60.0 is x/net v0.64.0's minimum)
+#   golang.org/x/net                 -> v0.64.0  15 advisories, then GO-2026-7051
 #   containerd/containerd/v2         -> v2.4.2   11 advisories
 #   google.golang.org/grpc           -> v1.85.0   4 advisories
 #   go.opentelemetry.io/otel(/trace) -> v1.47.0   3 advisories
@@ -166,8 +181,8 @@ RUN git init -q . \
 # The bumps raise the go directive to 1.26.6, still within GO_VERSION. Drop
 # each override once the pinned theia release carries an equal or newer version.
 RUN go get \
-        golang.org/x/net@v0.62.0 \
-        golang.org/x/crypto@v0.59.0 \
+        golang.org/x/net@v0.64.0 \
+        golang.org/x/crypto@v0.60.0 \
         golang.org/x/text@v0.44.0 \
         google.golang.org/grpc@v1.85.0 \
         github.com/containerd/containerd/v2@v2.4.2 \
@@ -216,34 +231,35 @@ RUN ZAGWARE_VERSION="$(sed -n 's/^__version__ = "\([^"]*\)"$/\1/p' /tmp/scanner.
 # curl and dpkg are only needed here; the runtime image has neither.
 FROM debian:bookworm-slim@${DEBIAN_DIGEST} AS builder
 
-# v1.57.2 (like Grype v0.122.1) vendors andybalholm/brotli v1.2.8 and
-# klauspost/compress v1.20.3: v1.56.0 carried GO-2026-6888 (brotli, Critical,
-# on CISA's known-exploited list) and GO-2026-6865 (compress).
-ARG SYFT_VERSION=v1.57.2
-ARG SYFT_CHECKSUM=6506f83726ac716122d2a78cb1b8ed525fb366c145ad94a25ceb9ded2470cb9e
+# v1.58.0 (like Grype v0.124.0) is built with a Go that carries the December
+# stdlib fixes and drops the vulnerable blakesmith/ar. Its one remaining
+# critical/high is GO-2026-7051 in x/net v0.63.0, fixed in v0.64.0, which no
+# Syft or Grype release carries yet.
+ARG SYFT_VERSION=v1.58.0
+ARG SYFT_CHECKSUM=3ab35d152de55f3a76a48deda327e3a8c81aa7a18897e031a840d659a4ae5009
 
 # Grype v0.112.0 was four minor releases behind and carried 22 critical/high in
 # its own vendored modules -- an unacceptable posture for a vulnerability
 # scanner. Keep it current: v0.121.1 cleared every vendored-module advisory the
-# 2026-11-03 promotion run attributed to it, and v0.122.1 clears GO-2026-6888
-# (brotli, known-exploited) and GO-2026-6865 (compress) from the 2026-12-03
-# run. GO-2026-4887 (docker/docker) has no fixed version on that module path;
-# see "Our vulnerability posture" in README.md.
-ARG GRYPE_VERSION=v0.122.1
-ARG GRYPE_CHECKSUM=a065c9ed2209689817f91a62e386d2f8694afaefc23b2d342ba4e531267d48b5
+# 2026-11-03 promotion run attributed to it, and v0.122.1 cleared GO-2026-6888
+# (brotli, known-exploited) from the 2026-12-03 run. See "Our vulnerability
+# posture" in README.md for what is left.
+ARG GRYPE_VERSION=v0.124.0
+ARG GRYPE_CHECKSUM=a14ce619a68fc75982b570516d111db5e330274607fc1712da9b36b8805bdba4
 
 # 1.8.0 split generic-api-key into generic-api-key / generic-password /
-# generic-credential-uri. betterleaks fingerprints are file:rule_id:line, so a
+# generic-credential-uri. Secrets ids are derived from file:rule_id:line, so a
 # consumer suppression pinned to an old generic-api-key finding stops matching
 # and the finding returns as net-new once. Base and head are scanned with the
 # same image, so the PR diff itself is unaffected. See CHANGELOG.
 #
-# 1.10.1 carries brotli v1.2.7 (GO-2026-6888, known-exploited). 1.10.0 stopped
-# auto-loading a scanned repo's own .betterleaks.toml / .gitleaks.toml unless
-# --unsafe-auto-load-config is passed; scanner.py never passes it, so a pull
-# request can no longer ship an allowlist that hides its own secrets.
-ARG BETTERLEAKS_VERSION=1.10.1
-ARG BETTERLEAKS_CHECKSUM=c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e
+# 2.x changed the CLI, the config schema and the report format; scanner.py's
+# run_secrets_scan() speaks only 2.x. It was adopted because no 1.x release
+# carries the klauspost/compress fix (GHSA-fpmh-frq8-7rj8). Like 1.10, it never
+# loads a scanned repo's own .betterleaks.toml / .gitleaks.toml, so a pull
+# request cannot ship an allowlist that hides its own secrets.
+ARG BETTERLEAKS_VERSION=2.0.3
+ARG BETTERLEAKS_CHECKSUM=08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac
 
 # osv-scanner: cross-ecosystem advisory matching for the core image. Static Go
 # binary, SHA256-pinned exactly like Syft/Grype. The release carries SLSA
@@ -253,8 +269,8 @@ ARG BETTERLEAKS_CHECKSUM=c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5
 # substitution. Verifying multiple.intoto.jsonl is the outstanding gap; it is
 # NOT the equivalent of the Syft/Grype cosign step, and this comment used to
 # claim it was.
-ARG OSV_SCANNER_VERSION=v2.7.1
-ARG OSV_SCANNER_CHECKSUM=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+ARG OSV_SCANNER_VERSION=v2.8.0
+ARG OSV_SCANNER_CHECKSUM=8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl \
@@ -295,18 +311,6 @@ RUN curl -fL \
         -o /tmp/osv-scanner \
     && echo "${OSV_SCANNER_CHECKSUM}  /tmp/osv-scanner" | sha256sum -c - \
     && chmod 0755 /tmp/osv-scanner
-
-# ── govulncheck build (reachability variant only) ─────────────────────────────
-# govulncheck ships no release binary, only `go install`, whose integrity is the
-# Go module checksum database (sum.golang.org — a signed transparency log), the
-# same guarantee backing every dependency of the KICS source build above. Pinned
-# version, static output, `-mod=readonly` so the build cannot silently pull an
-# unpinned module. This binary lands ONLY in the opt-in reachability image.
-FROM golang:${GO_VERSION}@${GO_DIGEST} AS govulnbuild
-ARG GOVULNCHECK_VERSION=v1.1.4
-ENV GOBIN=/out GOFLAGS=-mod=readonly
-RUN go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" \
-    && /out/govulncheck -version
 
 # ── Final stage: minimal runtime image (no curl, no dpkg, no compiler) ────────
 FROM cgr.dev/chainguard/wolfi-base@${WOLFI_DIGEST} AS base-min
@@ -402,10 +406,29 @@ ENTRYPOINT ["python3", "/usr/local/bin/zagware-scan"]
 # consumers opt into — the default core image never carries a compiler or Node.
 # Still cosign-signed + SLSA-attested by publish.yml. go/nodejs/npm come from
 # Wolfi's apk repos, which apk verifies against Chainguard's signing keys.
-FROM base-min AS reachability
+FROM base-min AS reachtools
 USER root
 RUN apk add --no-cache go nodejs npm
-COPY --from=govulnbuild --chmod=755 /out/govulncheck /usr/local/bin/govulncheck
+USER zagware
+
+# govulncheck ships no release binary, only `go install`, whose integrity is the
+# Go module checksum database (sum.golang.org — a signed transparency log), the
+# same guarantee backing every dependency of the KICS source build above. Pinned
+# version, static output, `-mod=readonly` so the build cannot silently pull an
+# unpinned module.
+#
+# Built with the Go this image ships, NOT with GO_VERSION: govulncheck cannot
+# load packages for a Go newer than the one it was compiled with. It used to be
+# built with GO_VERSION (1.26) while Wolfi's `go` moved on to 1.27, and from
+# then on it exited 1 on every module, so the variant assessed no Go code.
+FROM reachtools AS govulnbuild
+ARG GOVULNCHECK_VERSION=v1.11.0
+ENV GOBIN=/tmp/out GOFLAGS=-mod=readonly CGO_ENABLED=0
+RUN go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" \
+    && /tmp/out/govulncheck -version
+
+FROM reachtools AS reachability
+COPY --from=govulnbuild --chmod=755 /tmp/out/govulncheck /usr/local/bin/govulncheck
 USER zagware
 
 # ── Core (DEFAULT target) — the minimal, fully-attested image ─────────────────

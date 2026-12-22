@@ -10,6 +10,53 @@ Versions are published as container tags — see the
 
 ## [Unreleased]
 
+## [3.11.0] — 2026-12-22
+
+Clears every CVE in the image that this repository can act on, moves secrets scanning to
+betterleaks v2, and repairs Go reachability in the `:reachability` image.
+
+| Core image, Grype database of 2026-12-22 | 3.10.0 | 3.11.0 |
+|---|---:|---:|
+| Critical/High | 38 | **8** |
+| Actionable here (holds back `:secure`) | 19 | **0** |
+
+The 8 left are 7 inside vendor binaries whose newest suitable release does not carry the fix yet,
+and one `glibc` advisory without a fixed Wolfi package. See "Our vulnerability posture" in the README.
+
+### Security
+
+- **Go toolchain 1.26.12** for the KICS, CBOMkit-theia and `zagware-cryptoscan-go` builds
+  (GO-2026-7037, GO-2026-7051).
+- **KICS overrides:** `golang.org/x/net` v0.64.0 (GO-2026-7051), `go-openapi/swag/yamlutils` v0.28.0
+  (GHSA-hwp8-w8pv-xq8f), `hashicorp/go-getter` v1.8.10 (CVE-2026-19585, CVE-2026-88922), `otel`
+  v1.47.0 (GHSA-q7gw-24fr-5p69, GHSA-8wmf-6v46-5gfg) and `grpc` v1.84.0. Helm goes to v3.21.4, which
+  replaces the unmaintained `x/crypto/openpgp` with a maintained fork.
+- **CBOMkit-theia overrides:** `golang.org/x/net` v0.64.0, `golang.org/x/crypto` v0.60.0.
+- **Syft v1.58.0, Grype v0.124.0, osv-scanner v2.8.0, betterleaks 2.0.3.**
+- **Wolfi, Debian and Go base images re-pinned**, which clears CVE-2026-136270 and CVE-2026-146838 in
+  `glibc`.
+
+### Changed
+
+- **Secrets scanning uses betterleaks v2.** No 1.x release carries the `klauspost/compress` fix.
+  - Finding ids are unchanged, so existing suppressions keep working.
+  - 39 more detection rules and scanning of binary files mean new findings can appear once.
+  - Files under `.git/` are still never scanned.
+  - A scan that stops before covering the whole tree is now a scanner failure, not a clean result.
+- **govulncheck v1.11.0** in the `:reachability` image.
+- **KICS stays on v2.1.21 and CBOMkit-theia on v1.1.2**, both with the overrides above. KICS v2.2.x
+  still removes a flag the scanner passes and calls the GitHub API on every scan. CBOMkit-theia
+  v1.3.0 changes what the CBOM reports, which does not belong in a security release.
+
+### Fixed
+
+- **Go reachability in the `:reachability` image.** govulncheck was built with Go 1.26 while the
+  image had moved on to Go 1.27, so it failed on every module, and the failure was uploaded as a
+  completed assessment. It is now built with the image's own Go, CI runs it against a vulnerable
+  module, and a failed run is logged and recorded as not assessed.
+- **Committed PKCS#12 files (`*.p12`, `*.pfx`) are reported.** betterleaks always detected them, but
+  the scanner dropped every finding of a rule that matches on the file name alone.
+
 ## [3.10.0] — 2026-12-08
 
 CBOM accuracy on real code, measured on the 27-repository corpus in
@@ -1219,6 +1266,9 @@ remediation, not new features.
 ### Added
 - Grype SCA scanning alongside KICS IaC scanning, unified into a single scanner.
 
+[3.11.0]: https://github.com/zagware/zagware-scanner/releases/tag/v3.11.0
+[3.10.0]: https://github.com/zagware/zagware-scanner/releases/tag/v3.10.0
+[3.9.1]: https://github.com/zagware/zagware-scanner/releases/tag/v3.9.1
 [3.5.0]: https://github.com/zagware/zagware-scanner/releases/tag/v3.5.0
 [3.4.0]: https://github.com/zagware/zagware-scanner/releases/tag/v3.4.0
 [3.3.0]: https://github.com/zagware/zagware-scanner/releases/tag/v3.3.0

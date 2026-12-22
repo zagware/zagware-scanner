@@ -135,6 +135,18 @@ def test_govulncheck_reachable_vs_not_reachable_and_alias_match(tmp_path, monkey
     assert txt["call_paths"] == []
 
 
+def test_govulncheck_failure_is_not_recorded_as_an_assessment(tmp_path, monkeypatch, caplog):
+    """A govulncheck built with an older Go than the one on PATH exits 1 with
+    only its config message. That was uploaded as "govulncheck ran"."""
+    (tmp_path / "go.mod").write_text("module x\n")
+    monkeypatch.setattr(scanner, "_tool_available", lambda b: b in ("go", "govulncheck"))
+    monkeypatch.setattr(scanner.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 1, '{"config": {}}', "govulncheck: Loading packages failed\n"))
+    with caplog.at_level("WARNING"):
+        assert scanner._run_govulncheck(str(tmp_path)) == ([], None)
+    assert "not assessed" in caplog.text and "Loading packages failed" in caplog.text
+
+
 def test_govulncheck_skipped_without_go_mod(tmp_path, monkeypatch):
     monkeypatch.setattr(scanner, "_tool_available", lambda b: True)
     monkeypatch.setattr(scanner.subprocess, "run", _route({"govulncheck": GOVULN_STREAM}))

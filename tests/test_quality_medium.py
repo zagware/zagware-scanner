@@ -138,7 +138,7 @@ class TestExcludePathsReachEveryScanner:
         assert "./vendor/**" in seen["cmd"]
         assert "./test/fixtures/**" in seen["cmd"]
 
-    def test_betterleaks_gets_a_generated_allowlist_config(self, reload_scanner, tmp_path):
+    def test_betterleaks_gets_a_generated_exclusion_config(self, reload_scanner, tmp_path):
         mod = reload_scanner(ZAGWARE_EXCLUDE_PATHS="vendor")
         path = mod._write_betterleaks_config(str(tmp_path), "base")
         assert path
@@ -150,10 +150,15 @@ class TestExcludePathsReachEveryScanner:
         import tomllib
         cfg = tomllib.loads((tmp_path / "betterleaks_base.toml").read_text())
         assert cfg["extend"]["useDefault"] is True, \
-            "must ADD an allowlist, never narrow detection"
-        paths = cfg["allowlists"][0]["paths"]
-        assert r"^vendor/" in paths
-        assert r"^\.git/" in paths
+            "must ADD exclusions, never narrow detection"
+        # betterleaks v2 refuses to start on the v1 [[allowlists]] table.
+        assert set(cfg) == {"title", "prefilter", "extend"}
+        import json
+        import re
+        regexes = json.loads(cfg["prefilter"].split(", ", 1)[1][:-1])
+        excluded = lambda p: any(re.search(r, p) for r in regexes)
+        assert excluded("./vendor/a.env") and excluded("./.git/config")
+        assert not excluded("./my-vendor/a.env")
 
     def test_betterleaks_config_is_passed_to_the_binary(self, reload_scanner, monkeypatch, tmp_path):
         mod = reload_scanner(ZAGWARE_EXCLUDE_PATHS="vendor")
@@ -161,7 +166,8 @@ class TestExcludePathsReachEveryScanner:
 
         def _fake_run(cmd, **kw):
             seen["cmd"] = cmd
-            (tmp_path / "secrets_base.json").write_text("null")
+            (tmp_path / "secrets_base.json").write_text(
+                '{"findings": [], "scan": {"state": "complete"}}')
             return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
         monkeypatch.setattr(mod.subprocess, "run", _fake_run)

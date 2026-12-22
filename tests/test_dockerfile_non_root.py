@@ -94,6 +94,14 @@ class TestNonRootUser:
             f"reachability stage's final USER is root: {user_lines[-1]!r}"
         )
 
+    def test_govulncheck_is_built_with_the_go_it_ships_with(self):
+        """govulncheck cannot load packages for a Go newer than its own, so
+        building it with any other toolchain breaks it on the next Go minor."""
+        stages = _stages()
+        parent = lambda name: stages[name][0].split()[1]
+        assert parent("govulnbuild") == parent("reachability") == "reachtools"
+        assert any("apk add" in l and " go " in l for l in stages["reachtools"])
+
     def test_user_directive_precedes_entrypoint(self):
         """A USER directive after ENTRYPOINT would never take effect for the
         entrypoint process -- order matters."""

@@ -113,7 +113,12 @@ import importlib
 # signatures carry their padding (RSA-PKCS1V15 / RSA-PSS, so those assets get
 # new ids once); same-file algorithm tables and constants are followed; C
 # reports EC keys used for key agreement as ECDH. Still opt-in.
-__version__ = "3.10.0"
+#
+# 3.11.0 clears the image's actionable CVEs. betterleaks moves to v2 (new CLI,
+# config and report format; secrets ids are unchanged), so new secrets findings
+# can appear once. Go reachability works again in the :reachability image, and
+# a govulncheck that fails is no longer recorded as having run.
+__version__ = "3.11.0"
 
 # Boolean-shaped env vars previously used five different, mutually incompatible
 # parsing conventions (.lower()=="true", .lower()!="false", bare truthiness, and
@@ -1346,11 +1351,10 @@ def _split_credential(url: str) -> tuple[str, dict[str, str]]:
     GIT_CONFIG_COUNT/KEY/VALUE apply the header for one invocation only and are
     never written to .git/config, so the clone ends up with a clean origin URL.
 
-    Measured, not assumed: betterleaks in `dir` mode does NOT walk .git/ (a
-    seeded token in .git/config produced 0 findings and an ~11-byte scan
-    against the real bundled binary), so the "fed straight to a credential
-    scanner" half of SEC-07 does not materialise. The on-disk and argv exposure
-    are real regardless, which is what this fixes. See SEC-07.
+    betterleaks v2 walks .git/ by default (v1 did not), so a token persisted
+    there would also be fed to a credential scanner. `.git` is always in
+    _scan_exclude_paths(), which keeps it out of the scan; this keeps it off
+    the disk in the first place. See SEC-07.
     """
     parts = urllib.parse.urlsplit(url)
     if not parts.username and not parts.password:
@@ -1951,6 +1955,14 @@ def _run_govulncheck(path: str) -> tuple[list[dict], dict | None]:
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
         log.warning("SCA enrichment: govulncheck failed: %s", e)
         return [], None
+    # With -json, govulncheck exits 0 whether or not it finds anything. Non-zero
+    # means it could not analyse the module (it does not build, or govulncheck
+    # was built with an older Go than the one on PATH), so nothing was assessed.
+    if r.returncode != 0:
+        reason = next((ln.strip() for ln in (r.stderr or "").splitlines() if ln.strip()), "")
+        log.warning("SCA enrichment: govulncheck exited %d, Go reachability not assessed: %s",
+                    r.returncode, reason[:200])
+        return [], None
     aliases: dict[str, set[str]] = {}
     modules: dict[str, set[str]] = {}
     called:  dict[str, bool] = {}
@@ -2134,36 +2146,36 @@ def _toml_string(value: str) -> str:
 
 
 def _write_betterleaks_config(tmp_dir: str, label: str) -> str | None:
-    """Write a betterleaks config that allowlists the excluded paths.
+    """Write a betterleaks config whose prefilter skips the excluded paths.
 
     Returns the config path, or None when there is nothing to exclude (in
     which case betterleaks runs on its stock defaults). `extend.useDefault`
-    keeps every built-in rule -- this only ADDS an allowlist, it never
-    narrows detection. Paths are anchored regexes, so an entry like `vendor`
-    excludes `vendor/...` and not `my-vendor-notes.txt`. See QUAL-10.
+    keeps every built-in rule, and a child config's prefilter is evaluated in
+    addition to the built-in one, never instead of it. Paths are anchored
+    regexes, so an entry like `vendor` excludes `vendor/...` and not
+    `my-vendor-notes.txt`. See QUAL-10.
 
-    The regexes go into TOML *literal* strings (single-quoted). A basic
-    ("double-quoted") string processes backslash escapes, and TOML only
-    recognises a fixed set of them -- so `re.escape('.git')` -> `\\.git`
-    produced `"^\\.git/"`, which is not merely ugly but invalid:
+    betterleaks reports `fs .` paths as `./vendor/x`, hence the optional
+    `./`: without it no exclusion matches. `.git/` is skipped at any depth, as
+    v1 did by itself: a local scan can cover a directory of several clones.
 
-        FTL unable to load config, err: toml: invalid escaped character U+002E
-
-    betterleaks then exited 1 without writing a report and the whole secrets
-    scan failed. `.git` is always in the exclude list, so this fired for every
-    user on every run, not just those who set ZAGWARE_EXCLUDE_PATHS.
+    Each regex is quoted twice. JSON string syntax is what the Expr language
+    accepts for any path, including one with a backtick. The whole expression
+    then goes through _toml_string(), because TOML rejects unknown escapes such
+    as `\\.` in a basic string, and betterleaks refuses to start on invalid TOML.
     """
     globs = [e.strip().rstrip("/") for e in _scan_exclude_paths().split(",") if e.strip()]
     if not globs:
         return None
-    patterns = ",\n  ".join(_toml_string(f"^{_re.escape(g)}/") for g in globs)
+    regexes = [r"(?:^|/)\.git/"]
+    regexes += [rf"^(?:\./)?{_re.escape(g)}/" for g in globs if g != ".git"]
+    patterns = ", ".join(json.dumps(r, ensure_ascii=False) for r in regexes)
+    prefilter = f'matchesAny(attributes["path"], [{patterns}])'
     cfg = (
-        'title = "zagware-generated"\n\n'
+        'title = "zagware-generated"\n'
+        f"prefilter = {_toml_string(prefilter)}\n\n"
         "[extend]\n"
-        "useDefault = true\n\n"
-        "[[allowlists]]\n"
-        'description = "ZAGWARE_EXCLUDE_PATHS"\n'
-        f"paths = [\n  {patterns}\n]\n"
+        "useDefault = true\n"
     )
     # Parse what we just generated before handing it to a tool whose console
     # output we deliberately withhold (SEC-08). Without this check a malformed
@@ -2192,61 +2204,62 @@ def _write_betterleaks_config(tmp_dir: str, label: str) -> str | None:
 def run_secrets_scan(path: str, tmp_dir: str, label: str) -> list[dict] | None:
     """Run betterleaks against the current working-tree state of *path*.
 
-    Scans filesystem state only (betterleaks `dir` mode) — not git history. This
+    Scans filesystem state only (betterleaks `fs` mode) — not git history. This
     matches the same shallow-clone / working-tree-diff architecture already used
     for IaC (KICS) and SCA (Syft+Grype): the scanner clones base and head branches
     shallow and diffs their checked-out state, so a `git`-mode history scan isn't
     applicable here (and would defeat the point of the shallow clone).
 
-    SECURITY: betterleaks' JSON report includes the raw secret value in `Secret`/
-    `Match` fields — `--redact` only affects console/log output, not the report
-    file (confirmed against betterleaks source, since its help text says "redact
-    secrets from logs and stdout"). This function reads ONLY rule_id/description/
-    file_path/line/tags/validation_status/fingerprint from each finding and never
-    touches Secret/Match/MatchContext/CaptureGroups/Line — those must never be
-    stored, logged, or transmitted anywhere downstream of this function.
+    SECURITY: betterleaks' JSON report includes the raw secret value under
+    `match`. This function reads ONLY rule_id/description/location/tags/
+    analysis.status from each finding and never touches `match` or
+    `components` — those must never be stored, logged, or transmitted anywhere
+    downstream of this function. That includes `match.fingerprint`: it is a
+    plain SHA-256 of the secret, so publishing it would let anyone test guesses
+    against a weak password.
 
     Returns:
         None  — secrets scanning disabled (ZAGWARE_SECRETS_ENABLED=false).
         [...] — scanned successfully; may be empty ([]) if genuinely clean.
 
     Raises:
-        ScanFailure — betterleaks crashed, timed out, or produced unreadable
-        output. Callers MUST treat this as a failed scan, not as "zero
-        findings" — see QUAL-01 in the 2026-07-30 audit (CHANGELOG.md).
+        ScanFailure — betterleaks crashed, timed out, stopped before covering
+        the whole tree, or produced unreadable output. Callers MUST treat this
+        as a failed scan, not as "zero findings" — see QUAL-01 in the
+        2026-07-30 audit (CHANGELOG.md).
     """
     if not _SECRETS_ENABLED:
         return None
 
     out_json = f"{tmp_dir}/secrets_{label}.json"
     cmd = [
-        _SECRETS_BIN, "dir", ".",
-        "--report-path", out_json,
-        "--report-format", "json",
+        _SECRETS_BIN, "fs", ".",
+        "--output", out_json,
         "--exit-code", "0",  # report file is the source of truth, not the exit code
         "--no-color",
-        "--no-banner",
-        # --redact masks matched secret material in betterleaks' console output
-        # (it does NOT affect the report file -- see the SECURITY note above).
-        # Without it, the tool's stdout carries the leaked credential and its
-        # surrounding line, which the error path below used to copy verbatim
-        # into the CI job log. See SEC-08.
-        "--redact",
+        # Keeps findings, and so the leaked credentials, off the console. NOT
+        # --redact: v2 applies that to the report too, replacing the secret's
+        # text wherever it occurs, rule ids and paths included. A leaked
+        # "password" turned generic-password into generic-REDACTED. See SEC-08.
+        "--silent",
+        # Never send a detected credential to its provider. Off by default, but
+        # BETTERLEAKS_VALIDATE/BETTERLEAKS_ANALYZE in the CI environment would
+        # turn it on; explicit flags win.
+        "--validate=false",
+        "--analyze=false",
     ]
-    # betterleaks has no --exclude flag; path scoping goes through an allowlist
-    # in its config (verified against the real bundled 1.7.2 binary: a fixture
-    # under an excluded path drops out of the report). Without this,
-    # ZAGWARE_EXCLUDE_PATHS applied to KICS only, so test-fixture credentials
-    # -- the classic secrets false positive -- could not be scoped out at all
-    # short of suppressing each fingerprint by hand. See QUAL-10.
+    # betterleaks has no path-exclusion flag; scoping goes through its config.
+    # Without this, ZAGWARE_EXCLUDE_PATHS applied to KICS only, so test-fixture
+    # credentials -- the classic secrets false positive -- could not be scoped
+    # out at all short of suppressing each fingerprint by hand. See QUAL-10.
     cfg_path = _write_betterleaks_config(tmp_dir, label)
     if cfg_path:
         cmd += ["--config", cfg_path]
     log.info("Secrets: running betterleaks on %s...", label)
     try:
-        # cwd=path + "." (not the absolute path) so the Fingerprint's embedded
-        # file path is relative and stable across base/head's different tmp dirs —
-        # otherwise every finding would show as "new" even when unchanged.
+        # cwd=path + "." (not the absolute path) so reported paths are relative
+        # and stable across base/head's different tmp dirs — otherwise every
+        # finding would show as "new" even when unchanged.
         result = subprocess.run(cmd, capture_output=True, text=True, cwd=path, timeout=300)
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
         raise ScanFailure(
@@ -2262,38 +2275,43 @@ def run_secrets_scan(path: str, tmp_dir: str, label: str) -> list[dict] | None:
                     result.returncode, label)
 
     try:
-        raw = json.loads(Path(out_json).read_text())
-    except (FileNotFoundError, json.JSONDecodeError) as e:
+        report = json.loads(Path(out_json).read_text(encoding="utf-8"))
+        state, raw = report["scan"]["state"], report["findings"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
         raise ScanFailure(
-            f"Secrets: could not read betterleaks output for {label}: {e} — this is NOT 'no findings'; it is a scanner failure."
+            f"Secrets: could not read betterleaks output for {label}: {type(e).__name__} — this is NOT 'no findings'; it is a scanner failure."
         ) from e
-    if not raw:  # betterleaks writes the literal JSON `null` when zero findings
-        log.info("Secrets %s: 0 finding(s)", label)
-        return []
+    # A report is written even when the scan stopped early, holding only what
+    # was found up to that point.
+    if state != "complete" or not isinstance(raw, list):
+        raise ScanFailure(
+            f"Secrets: betterleaks did not finish scanning {label} — this is NOT 'no findings'; it is a scanner failure."
+        )
 
     findings: list[dict] = []
     for f in raw:
         try:
-            rule_id     = f.get("RuleID", "")
-            fingerprint = f.get("Fingerprint", "")
-            if not rule_id or not fingerprint:
+            rule_id  = f.get("rule_id", "")
+            location = f.get("location") or {}
+            file_path = location.get("path", "").removeprefix("./")
+            if not rule_id or not file_path:
                 continue
+            # Absent for rules that match on the file name alone (*.p12).
+            line = location.get("start_line")
             findings.append({
                 "rule_id":           rule_id,
-                "description":       f.get("Description", ""),
-                "file_path":         f.get("File") or (f.get("Attributes") or {}).get("path", ""),
-                "line":              f.get("StartLine"),
-                "tags":              list(f.get("Tags") or []),
-                "validation_status": (f.get("ValidationStatus") or "unknown").lower(),
-                # betterleaks' own Fingerprint is a *readable* "file_path:rule_id:line"
-                # string, not a hash — using it verbatim would show raw file paths as
-                # the suppress-command id (confusing, and inconsistent with IaC's KICS
-                # hash and SCA's sha256(cve:pkg:version)). Hash it for a uniform,
-                # opaque id; stability across scans is unaffected since sha256 is
-                # deterministic on the same fingerprint input.
-                "similarity_id":     hashlib.sha256(fingerprint.encode()).hexdigest(),
+                "description":       f.get("description", ""),
+                "file_path":         file_path,
+                "line":              line,
+                "tags":              list(f.get("tags") or []),
+                "validation_status": ((f.get("analysis") or {}).get("status") or "unknown").lower(),
+                # "file_path:rule_id:line" is the fingerprint betterleaks v1
+                # reported, so ids and existing suppressions carry over from
+                # it. Hashed for a uniform, opaque id like IaC's and SCA's.
+                "similarity_id":     hashlib.sha256(
+                    f"{file_path}:{rule_id}:{line or 0}".encode()).hexdigest(),
             })
-            # NEVER read f["Secret"], f["Match"], f["MatchContext"], f["CaptureGroups"], f["Line"] here.
+            # NEVER read f["match"] or f["components"] here.
         except Exception as e:
             log.warning("Secrets: skipping malformed finding: %s", e)
             continue
@@ -4465,7 +4483,7 @@ def render_secrets_section(
         rule_cell = _cell(f.get("rule_id", "") + (f" ({tags})" if tags else ""))
         vs_cell = _VALIDATION_CELL.get(f.get("validation_status", "unknown"), "❓ Unknown")
         L.append(f"| `{rule_cell}` | `{_cell(f.get('file_path', ''))}` "
-                 f"| {_cell(f.get('line', '—'), 12)} | {vs_cell} |")
+                 f"| {_cell(f.get('line') or '—', 12)} | {vs_cell} |")
     if collapsible:
         L += ["", "</details>"]
     L += [
