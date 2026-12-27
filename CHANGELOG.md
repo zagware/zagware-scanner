@@ -10,6 +10,17 @@ Versions are published as container tags — see the
 
 ## [Unreleased]
 
+## [3.11.1] — 2026-12-27
+
+### Fixed
+
+- **CBOM: Go's `tls.MLKEM1024` is reported as `ML-KEM` / `1024`, not as a hybrid** (#38). Rule
+  `ZCB-GO-0074` labelled every `crypto/tls` group with `MLKEM` in its name `Hybrid-KEM`, including the
+  pure ones. Hybrid groups such as `X25519MLKEM768` are unchanged, and so is the classification
+  (acceptable, quantum-resistant), so the correction shows in the inventory, not as a new finding.
+  - If `.zagware/cbom-policy.yaml` overrides `Hybrid-KEM`, that override no longer covers
+    `tls.MLKEM1024`. Add one for `ML-KEM`.
+
 ## [3.11.0] — 2026-12-22
 
 Clears every CVE in the image that this repository can act on, moves secrets scanning to
@@ -1266,6 +1277,7 @@ remediation, not new features.
 ### Added
 - Grype SCA scanning alongside KICS IaC scanning, unified into a single scanner.
 
+[3.11.1]: https://github.com/zagware/zagware-scanner/releases/tag/v3.11.1
 [3.11.0]: https://github.com/zagware/zagware-scanner/releases/tag/v3.11.0
 [3.10.0]: https://github.com/zagware/zagware-scanner/releases/tag/v3.10.0
 [3.9.1]: https://github.com/zagware/zagware-scanner/releases/tag/v3.9.1

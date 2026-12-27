@@ -25,6 +25,8 @@ func configs(v uint16) *tls.Config {
 			tls.SecP256r1MLKEM768,  // want ZCB-GO-0074|Hybrid-KEM|SecP256r1MLKEM768|
 			tls.SecP384r1MLKEM1024, // want ZCB-GO-0074|Hybrid-KEM|SecP384r1MLKEM1024|
 			tls.X448MLKEM1024,      // want ZCB-GO-0074|Hybrid-KEM|X448MLKEM1024|
+			tls.MLKEM768,           // want ZCB-GO-0074|ML-KEM|768|
+			tls.MLKEM1024,          // want ZCB-GO-0074|ML-KEM|1024|
 			tls.X25519,             // want ZCB-GO-0074|X25519||
 			tls.CurveP256,          // want ZCB-GO-0074|ECDH|P-256|
 			tls.CurveP384,          // want ZCB-GO-0074|ECDH|P-384|

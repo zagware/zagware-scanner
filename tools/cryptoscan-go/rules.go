@@ -328,7 +328,8 @@ func (r *Rules) index() {
 
 // lookupAsset resolves sym in an asset table: an exact key first, then glob
 // keys (path.Match, in sorted order so the result is deterministic). "$name"
-// in a glob entry's parameter becomes the identifier part of sym.
+// in a glob entry's parameter becomes the identifier part of sym, "$rest" the
+// part a trailing "*" matched ("MLKEM*" on MLKEM1024 gives 1024).
 func (r *Rules) lookupAsset(table, sym string) (Asset, bool) {
 	tbl := r.AssetLookups[table]
 	if a, ok := tbl[sym]; ok {
@@ -344,8 +345,11 @@ func (r *Rules) lookupAsset(table, sym string) (Asset, bool) {
 	for _, k := range globs {
 		if ok, _ := path.Match(k, sym); ok {
 			a := tbl[k]
-			if a.Parameter == "$name" {
+			switch a.Parameter {
+			case "$name":
 				a.Parameter = sym[strings.LastIndexByte(sym, '.')+1:]
+			case "$rest":
+				a.Parameter = strings.TrimPrefix(sym, strings.TrimSuffix(k, "*"))
 			}
 			return a, true
 		}

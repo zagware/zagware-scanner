@@ -181,7 +181,7 @@ connects a block cipher to the mode built from it in the same function.
 | `crypto` | A `crypto.Hash` constant passed as a value: a call argument (`rsa.SignPSS(r, k, crypto.SHA256, …)`) or a composite-literal element (`&SigningMethodHMAC{"HS256", crypto.SHA256}`, a map literal's values) | The digest |
 | `crypto/mlkem`, `crypto/mldsa`, `crypto/hpke`, `filippo.io/hpke` | ML-KEM-768/1024 constructors and the `EncapsulationKey768`/`DecapsulationKey768` (and 1024) types wherever they are named (parameters, fields, variables), ML-DSA parameter sets, HPKE KEMs (pure, hybrid, and `DHKEM(curve)` as ECDH or X25519), AEADs and KDFs | Parameter set, DHKEM curve |
 | `crypto/rand` | `Read`, `Int`, `Prime`, `Text`, `Reader` (CSPRNG inventory) | — |
-| `crypto/tls` | `tls.Config{MinVersion, MaxVersion, CipherSuites, CurvePreferences}`, and the same fields assigned later (`cfg.MinVersion = tls.VersionTLS10`) | `tls.Version*` constants in those fields only, never in comparisons; RC4 and 3DES suites; classical and hybrid ML-KEM groups |
+| `crypto/tls` | `tls.Config{MinVersion, MaxVersion, CipherSuites, CurvePreferences}`, and the same fields assigned later (`cfg.MinVersion = tls.VersionTLS10`) | `tls.Version*` constants in those fields only, never in comparisons; RC4 and 3DES suites; classical, pure ML-KEM and hybrid ML-KEM groups |
 | `golang.org/x/crypto` | md4, ripemd160, blowfish, cast5, twofish, salsa20, chacha20, chacha20poly1305, curve25519, bcrypt, scrypt, argon2, pbkdf2, hkdf, blake2b/2s, sha3 (legacy Keccak as Keccak), nacl box/secretbox/sign, ed25519 | As for the stdlib equivalents |
 
 **Not covered.** Crypto behind interfaces, function values or reflection. Values computed at run
