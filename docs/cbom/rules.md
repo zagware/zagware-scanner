@@ -192,7 +192,7 @@ The scanner gives the assets it normalises from theia's output fixed ids:
 | `ZCB-GO-0071` | `crypto/tls.Config.MinVersion` | protocol · other | Minimum TLS/SSL version; only tls.Version\* constants in this field position count, never comparisons. |
 | `ZCB-GO-0072` | `crypto/tls.Config.MaxVersion` | protocol · other | Maximum TLS/SSL version; only tls.Version\* constants in this field position count, never comparisons. |
 | `ZCB-GO-0073` | `crypto/tls.Config.CipherSuites` | algorithm · other | Explicit cipher-suite list; only RC4 and 3DES suites are reported. |
-| `ZCB-GO-0074` | `crypto/tls.Config.CurvePreferences` | algorithm · key-agree | Explicit key-exchange group list (classical curves and hybrid ML-KEM groups). |
+| `ZCB-GO-0074` | `crypto/tls.Config.CurvePreferences` | algorithm · key-agree | Explicit key-exchange group list (classical curves, pure ML-KEM and hybrid ML-KEM groups). |
 | `ZCB-GO-0075` | `crypto/hpke.DHKEM`, `filippo.io/hpke.DHKEM` | algorithm · kem | HPKE DHKEM over the crypto/ecdh curve passed as its argument (DHKEM(P-256) is ECDH P-256, DHKEM(X25519) is X25519); an unresolved curve is not reported. |
 | `ZCB-GO-0076` | `crypto/mlkem.EncapsulationKey768`, `crypto/mlkem.DecapsulationKey768` | algorithm · kem / ML-KEM | ML-KEM-768 key type (FIPS 203) named in a parameter, field, variable or conversion. |
 | `ZCB-GO-0077` | `crypto/mlkem.EncapsulationKey1024`, `crypto/mlkem.DecapsulationKey1024` | algorithm · kem / ML-KEM | ML-KEM-1024 key type (FIPS 203) named in a parameter, field, variable or conversion. |

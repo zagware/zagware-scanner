@@ -100,7 +100,8 @@
       "crypto/tls.X25519MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "X25519MLKEM768"},
       "crypto/tls.SecP256r1MLKEM768": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP256r1MLKEM768"},
       "crypto/tls.SecP384r1MLKEM1024": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "SecP384r1MLKEM1024"},
-      "crypto/tls.*MLKEM*": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "$name"}
+      "crypto/tls.MLKEM*": {"family": "ML-KEM", "primitive": "kem", "parameter": "$rest"},
+      "crypto/tls.?*MLKEM*": {"family": "Hybrid-KEM", "primitive": "kem", "parameter": "$name"}
     },
     "crypto_hashes": {
       "crypto.MD4": {"family": "MD4"}, "crypto.MD5": {"family": "MD5"}, "crypto.SHA1": {"family": "SHA-1"},
@@ -194,7 +195,7 @@
     {"id": "ZCB-GO-0071", "match": "field", "type": "crypto/tls.Config", "field": "MinVersion", "assign": true, "values": {"from": "value", "table": "tls_versions"}, "asset_type": "protocol", "primitive": "other", "note": "Minimum TLS/SSL version; only tls.Version* constants in this field position count, never comparisons."},
     {"id": "ZCB-GO-0072", "match": "field", "type": "crypto/tls.Config", "field": "MaxVersion", "assign": true, "values": {"from": "value", "table": "tls_versions"}, "asset_type": "protocol", "primitive": "other", "note": "Maximum TLS/SSL version; only tls.Version* constants in this field position count, never comparisons."},
     {"id": "ZCB-GO-0073", "match": "field", "type": "crypto/tls.Config", "field": "CipherSuites", "assign": true, "values": {"from": "elements", "table": "tls_weak_suites"}, "asset_type": "algorithm", "primitive": "other", "note": "Explicit cipher-suite list; only RC4 and 3DES suites are reported."},
-    {"id": "ZCB-GO-0074", "match": "field", "type": "crypto/tls.Config", "field": "CurvePreferences", "assign": true, "values": {"from": "elements", "table": "tls_curves"}, "asset_type": "algorithm", "primitive": "key-agree", "note": "Explicit key-exchange group list (classical curves and hybrid ML-KEM groups)."},
+    {"id": "ZCB-GO-0074", "match": "field", "type": "crypto/tls.Config", "field": "CurvePreferences", "assign": true, "values": {"from": "elements", "table": "tls_curves"}, "asset_type": "algorithm", "primitive": "key-agree", "note": "Explicit key-exchange group list (classical curves, pure ML-KEM and hybrid ML-KEM groups)."},
     {"id": "ZCB-GO-0075", "match": "call", "symbols": ["crypto/hpke.DHKEM", "filippo.io/hpke.DHKEM"], "asset_type": "algorithm", "primitive": "kem", "parameter_from": {"via": "asset", "arg": 0, "table": "hpke_dh_curves"}, "note": "HPKE DHKEM over the crypto/ecdh curve passed as its argument (DHKEM(P-256) is ECDH P-256, DHKEM(X25519) is X25519); an unresolved curve is not reported."},
     {"id": "ZCB-GO-0076", "match": "ref", "symbols": ["crypto/mlkem.EncapsulationKey768", "crypto/mlkem.DecapsulationKey768"], "asset_type": "algorithm", "primitive": "kem", "family": "ML-KEM", "parameter": "768", "note": "ML-KEM-768 key type (FIPS 203) named in a parameter, field, variable or conversion."},
     {"id": "ZCB-GO-0077", "match": "ref", "symbols": ["crypto/mlkem.EncapsulationKey1024", "crypto/mlkem.DecapsulationKey1024"], "asset_type": "algorithm", "primitive": "kem", "family": "ML-KEM", "parameter": "1024", "note": "ML-KEM-1024 key type (FIPS 203) named in a parameter, field, variable or conversion."},

@@ -118,7 +118,10 @@ import importlib
 # config and report format; secrets ids are unchanged), so new secrets findings
 # can appear once. Go reachability works again in the :reachability image, and
 # a govulncheck that fails is no longer recorded as having run.
-__version__ = "3.11.0"
+#
+# 3.11.1 reports Go's pure ML-KEM TLS groups (tls.MLKEM1024) as ML-KEM instead
+# of Hybrid-KEM in the CBOM inventory.
+__version__ = "3.11.1"
 
 # Boolean-shaped env vars previously used five different, mutually incompatible
 # parsing conventions (.lower()=="true", .lower()!="false", bare truthiness, and
